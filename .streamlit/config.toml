@@ -1,0 +1,13 @@
+[theme]
+base = "dark"
+backgroundColor = "#071B14"
+secondaryBackgroundColor = "#103B2C"
+primaryColor = "#00D68F"
+textColor = "#F2FFF7"
+chartCategoricalColors = ["#00D68F", "#B8FF65", "#9AB7A8", "#FFD479"]
+
+[theme.sidebar]
+backgroundColor = "#0B2B20"
+secondaryBackgroundColor = "#103B2C"
+textColor = "#F2FFF7"
+primaryColor = "#00D68F"

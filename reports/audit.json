@@ -1,0 +1,26 @@
+{
+  "records": 28242,
+  "types": {
+    "Area": "str",
+    "Item": "str",
+    "Year": "int64",
+    "average_rain_fall_mm_per_year": "float64",
+    "pesticides_tonnes": "float64",
+    "avg_temp": "float64",
+    "hg/ha_yield": "int64"
+  },
+  "missing_or_invalid": {
+    "Area": 0,
+    "Item": 0,
+    "Year": 0,
+    "average_rain_fall_mm_per_year": 0,
+    "pesticides_tonnes": 0,
+    "avg_temp": 0,
+    "hg/ha_yield": 0
+  },
+  "duplicates": 2310,
+  "harvests": 13130,
+  "training": 10504,
+  "testing": 2626,
+  "stratified": true
+}
