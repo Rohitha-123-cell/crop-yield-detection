@@ -33,9 +33,16 @@ def initialize():
         """)
 
 
+
 def profile(uid):
     with connection() as db:
-        return dict(db.execute("SELECT id,name,email,phone,created,version FROM users WHERE id=?", (uid,)).fetchone())
+        row = db.execute(
+            "SELECT id,name,email,phone,created,version FROM users WHERE id=?",
+            (uid,)
+        ).fetchone()
+
+        return dict(row) if row is not None else None
+
 
 
 def save(uid, country, values, results, model):

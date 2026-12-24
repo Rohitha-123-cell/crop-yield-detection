@@ -25,11 +25,21 @@ def fields(user=None):
 def gate():
     if "uid" in state:
         user = db.profile(state.uid)
-        if user["version"] == state.version and time.time() < state.expires:
+
+        if (
+            user is not None
+            and user.get("version") == state.get("version")
+            and time.time() < state.get("expires", 0)
+        ):
             state.expires = time.time() + state.duration
             return user
+
         switch()
-        st.warning("Session expired. Please sign in again.")
+        st.warning("Session expired or account not found. Please sign in again.")
+
+    mode = state.get("mode", "Login")
+
+
     mode = state.get("mode", "Login")
     theme.account_hero()
     with st.container(key="account"):
