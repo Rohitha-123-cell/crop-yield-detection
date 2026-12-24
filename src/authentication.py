@@ -1,27 +1,37 @@
-﻿"""Local accounts with salted passwords and rotating recovery codes."""
+﻿
+"""Local accounts with salted passwords and rotating recovery codes."""
+
 import hashlib
 import hmac
 import re
 import secrets
 import sqlite3
+
 from .database import connection
 
 
 def details(name, email, phone):
     name, email = name.strip(), email.strip().lower()
     phone = re.sub(r"[ ()-]", "", phone)
+
     if not 2 <= len(name) <= 70 or not name.isprintable() or not any(c.isalpha() for c in name):
         raise ValueError("Enter a full name of 2–70 characters.")
+
     validate_email(email)
+
     if not re.fullmatch(r"\+?[0-9]{7,15}", phone):
         raise ValueError("Use 7–15 phone digits with an optional leading +.")
+
     return name, email, phone
 
 
 def validate_email(email):
     label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+
     if len(email) > 254 or not re.fullmatch(
-            rf"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:{label}\.)+[a-z]{{2,63}}", email):
+        rf"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:{label}\.)+[a-z]{{2,63}}",
+        email
+    ):
         raise ValueError("Enter a valid email address.")
 
 
@@ -32,9 +42,14 @@ def digest(password, salt):
 def credentials(password, confirm):
     if password != confirm:
         raise ValueError("Passwords must match.")
-    if not 12 <= len(password) <= 128 or not all(re.search(p, password) for p in ("[a-z]", "[A-Z]", "[0-9]")):
+
+    if not 12 <= len(password) <= 128 or not all(
+        re.search(p, password) for p in ("[a-z]", "[A-Z]", "[0-9]")
+    ):
         raise ValueError("Use 12–128 characters with uppercase, lowercase and a number.")
+
     salt = secrets.token_bytes(16)
+
     return (salt + digest(password, salt)).hex(), secrets.token_urlsafe(24)
 
 
@@ -45,39 +60,72 @@ def token_hash(code):
 def register(name, email, phone, password, confirm):
     fields = details(name, email, phone)
     encoded, code = credentials(password, confirm)
+
     with connection() as db:
-        db.execute("INSERT INTO users(name,email,phone,password,recovery) VALUES (?,?,?,?,?)",
-                   (*fields, encoded, token_hash(code)))
+        db.execute(
+            "INSERT INTO users(name,email,phone,password,recovery) VALUES (?,?,?,?,?)",
+            (*fields, encoded, token_hash(code))
+        )
+
     return code
 
 
 def login(email, password):
     email = email.lower().strip()
     validate_email(email)
+
     if not 1 <= len(password) <= 128:
         raise ValueError("Enter your password.")
+
     with connection() as db:
-        row = db.execute("SELECT id,version,password FROM users WHERE email=?", (email,)).fetchone()
+        row = db.execute(
+            "SELECT id,version,password FROM users WHERE email=?",
+            (email,)
+        ).fetchone()
+
     stored = bytes.fromhex(row["password"]) if row else bytes(48)
-    if not hmac.compare_digest(digest(password, stored[:16]), stored[16:]) or not row:
+
+    if not hmac.compare_digest(
+        digest(password, stored[:16]), stored[16:]
+    ) or not row:
         raise ValueError("Incorrect email or password.")
+
     return row["id"], row["version"]
 
 
 def reset(email, token, password, confirm):
     encoded, code = credentials(password, confirm)
+
     with connection() as db:
-        result = db.execute("""UPDATE users SET password=?, recovery=?, version=version+1
-            WHERE email=? AND recovery=?""", (encoded, token_hash(code), email.strip().lower(), token_hash(token)))
+        result = db.execute(
+            """UPDATE users SET password=?, recovery=?, version=version+1
+               WHERE email=? AND recovery=?""",
+            (encoded, token_hash(code), email.strip().lower(), token_hash(token))
+        )
+
         if not result.rowcount:
             raise ValueError("Invalid email or recovery code.")
+
     return code
 
 
 def update(uid, name, email, phone, password):
     fields = details(name, email, phone)
+
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
+
+        row = db.execute(
+            "SELECT email FROM users WHERE id=?",
+            (uid,)
+        ).fetchone()
+
+        if row is None:
+            raise ValueError("Account not found. Please sign in again.")
+
         login(row["email"], password)
-        db.execute("UPDATE users SET name=?,email=?,phone=? WHERE id=?", (*fields, uid))
+
+        db.execute(
+            "UPDATE users SET name=?,email=?,phone=? WHERE id=?",
+            (*fields, uid)
+        )
