@@ -1,4 +1,5 @@
-﻿"""Yield Explorer • start with streamlit run app.py."""
+﻿
+"""Yield Explorer • start with streamlit run app.py."""
 import sqlite3
 import pandas as pd
 import streamlit as st
@@ -17,17 +18,27 @@ theme.apply()
 @st.cache_data
 def read_data(version):
     return dataset()
+
+
 def main():
     db.initialize()
     user = accounts.gate()
+
+    if user is None:
+        st.stop()
+
     data, audit = read_data(CSV.stat().st_mtime_ns if CSV.exists() else None)
+
     if not MODEL.exists():
         raise ValueError("Missing models/best.joblib. Restore the trained pipeline.")
+
     if CSV.stat().st_mtime_ns > MODEL.stat().st_mtime_ns:
         st.warning("The dataset file is newer than the model. Check that they match.")
+
     metrics = pd.read_csv(ROOT / "reports/metrics.csv").sort_values("R2", ascending=False)
     best = metrics.iloc[0]
     records = db.history(user["id"])
+
     pages = {
         "Home Dashboard": ("dashboard", lambda: insights.dashboard(data, audit, best, user, records)),
         "Ask AI": ("forum", lambda: assistant(data, metrics, records)),
@@ -44,6 +55,7 @@ def main():
         "About Project": ("school", lambda: insights.about(data, audit, metrics)),
         "User Profile": ("person", lambda: accounts.profile(user, len(records))),
     }
+
     page = theme.navigation(user, pages, accounts.switch, data)
     icon, render = pages[page]
     theme.header(page, icon)
