@@ -4,12 +4,15 @@ import pandas as pd
 from .preprocessing import MODEL, NUM, LABELS, TARGET, split_data, EXTRA_MODEL, EXTRA_NAME, CSV, dataset
 from .insights import bars
 from .ui import theme
-from .predict import predict, load_model
+from .predict import predict, load_model, predict_crops
 from . import database as db, reports, explain
 
-@st.cache_resource
+@st.cache_resource(max_entries=1)
 def read_model(version, path=MODEL):
-    return load_model(path)
+    model = load_model(path)
+    if hasattr(model[-1], "n_jobs"):
+        model[-1].n_jobs = 1
+    return model
 
 
 @st.cache_data
@@ -132,7 +135,7 @@ def scenario(data, user, name, compare=False, ranking=False):
         st.info("Ranking compares yield only. It ignores soil, price and profit. No estimates are saved.")
         if submit:
             with st.spinner("Ranking recorded crops…"):
-                estimates = {item: predict(model, area, item, *values)[0] for item in items}
+                estimates = predict_crops(model, area, items, values)
             series = pd.Series(estimates, name="hg/ha").sort_values(ascending=False)
             bars(series.head(15), "hg/ha")
             reports.show_table(pd.DataFrame({"Rank": series.rank(ascending=False, method="min").astype(int),
@@ -144,7 +147,7 @@ def scenario(data, user, name, compare=False, ranking=False):
         scanning = st.empty()
         scanning.html('<div class="scan">Scanning growing conditions…</div>')
         with st.spinner("Estimating yield…"):
-            results = {crop: predict(model, area, crop, *values)[0] for crop in items}
+            results = predict_crops(model, area, items, values)
         scanning.empty()
         keys = db.save(uid, area, values, results, name)
         st.session_state.last_prediction = (signature, keys)

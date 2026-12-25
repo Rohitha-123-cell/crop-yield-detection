@@ -1,6 +1,4 @@
 """Explain a saved estimate using its original inputs."""
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import LinearRegression
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -22,6 +20,7 @@ def transformed(model, values):
 def contributions(_model, version, values):
     if hasattr(_model, "training_bounds"):
         return grouped_shap(_model, values)
+    from sklearn.linear_model import LinearRegression
     import shap
     x = transformed(_model, values)
     if isinstance(_model[-1], LinearRegression):
@@ -57,6 +56,7 @@ def why(model, row):
 
 
 def tree_range(model, row):
+    from sklearn.ensemble import RandomForestRegressor
     forest = model[-1]
     if not isinstance(forest, RandomForestRegressor):
         return
@@ -97,9 +97,9 @@ def similar(data, row):
 def grouped_shap(model, values):
     """Exact six-feature Shapley sum over a fixed sample of earlier training data."""
     from math import comb
-    from .preprocessing import expanded_data
+    from .runtime import harvests
     if hasattr(model, "dataset_sha256"):
-        data, _ = expanded_data()
+        data, _ = harvests()
     else:
         data = pd.read_csv(MODEL.parents[1]/"backups/pre_verified/harvests.csv")
     train = data[data.Year <= model.training_bounds.loc["max", "Year"]]

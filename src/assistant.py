@@ -5,7 +5,6 @@ from . import database as db
 
 import requests
 import streamlit as st
-from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .preprocessing import TARGET, MODEL, EXTRA_MODEL, EXTRA_NAME, NUM
 from .scenarios import read_model
@@ -31,6 +30,7 @@ URL = "http://127.0.0.1:11434/api/"
 
 @st.cache_resource
 def index():
+    from sklearn.feature_extraction.text import TfidfVectorizer
     vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
     return vectorizer, vectorizer.fit_transform(HELP.keys())
 

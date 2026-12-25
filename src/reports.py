@@ -1,7 +1,6 @@
 ﻿"""Prediction history, exports and individual reports."""
 from io import BytesIO
 from datetime import date
-from matplotlib.figure import Figure
 import pandas as pd
 import streamlit as st
 from . import database as db
@@ -26,6 +25,7 @@ def show_table(frame, hide_index=True):
 
 
 def pdf(user, row):
+    from matplotlib.figure import Figure
     fig = Figure(figsize=(8.27, 11.69))
     fig.text(.09, .91, "YIELD EXPLORER", size=23, weight="bold", color="#155439")
     fig.text(.09, .86, f"Crop yield estimate  /  #{row['id']}", size=16)
@@ -43,7 +43,7 @@ def pdf(user, row):
 
 
 def download(user, row):
-    st.download_button("Download PDF", pdf(user, row), f"yield-{row['id']}.pdf",
+    st.download_button("Download PDF", lambda: pdf(user, row), f"yield-{row['id']}.pdf",
                        "application/pdf", on_click="ignore", icon=":material/picture_as_pdf:")
 
 

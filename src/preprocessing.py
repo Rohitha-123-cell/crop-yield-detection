@@ -2,9 +2,6 @@
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ROOT = Path(__file__).resolve().parents[1]
 CSV = ROOT / "crop_yield.csv"
@@ -55,6 +52,7 @@ def dataset(path=CSV):
 
 def split_data(data):
     """Use the same rows for training and the dashboard range checks."""
+    from sklearn.model_selection import train_test_split
     counts = data.Item.value_counts()
     stratify = data.Item if counts.min() >= 2 and len(counts) <= np.ceil(len(data)*.2) else None
     train, test = train_test_split(data, test_size=.2, random_state=42, stratify=stratify)
@@ -62,6 +60,8 @@ def split_data(data):
 
 
 def transformer():
+    from sklearn.compose import ColumnTransformer
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
     return ColumnTransformer([
         ("category", OneHotEncoder(handle_unknown="ignore"), CAT),
         ("numeric", StandardScaler(), NUM),

@@ -1,36 +1,39 @@
 """Yield Explorer • start with streamlit run app.py."""
+import streamlit as st
 import sqlite3
 import json
-import pandas as pd
-import streamlit as st
-from src import accounts, database as db, insights, reports, scenarios
-from src.preprocessing import CSV, MODEL, ROOT, dataset
-
+from src import accounts, database as db
 from src.ui import theme
-from src.history import my_history
-from src.preprocessing import EXPANDED, EXTRA_MODEL, expanded_data
-from src.world import world
-from src.bulk import bulk
-from src.assistant import assistant
 
 st.set_page_config(page_title="Yield Explorer", page_icon=":material/eco:", layout="wide")
 theme.apply()
 
 
-@st.cache_data
-def read_data(version):
-    return expanded_data()
+@st.cache_resource
+def initialize_database(path):
+    db.initialize()
+    return path
 
 
 def main():
-    db.initialize()
+    initialize_database(str(db.DB))
     user = accounts.gate()
 
     if not isinstance(user, dict) or not user.get("id"):
         st.warning("Your session has expired. Please log in again.")
         st.stop()
 
-    data, audit = read_data(EXPANDED.stat().st_mtime_ns)
+    import pandas as pd
+    from src import insights, reports, scenarios
+    from src.preprocessing import CSV, MODEL, ROOT
+    from src.history import my_history
+    from src.preprocessing import EXTRA_MODEL
+    from src.runtime import harvests
+    from src.world import world
+    from src.bulk import bulk
+    from src.assistant import assistant
+
+    data, audit = harvests()
 
     verified = json.loads((ROOT/"reports/verified.json").read_bytes())
     if (not EXTRA_MODEL.exists() or verified["dataset_sha256"] != audit["sha256"]):

@@ -132,3 +132,13 @@ curl.exe -fsSL 'https://bulks-faostat.fao.org/production/Production_Crops_Livest
 curl.exe -fsSL 'https://bulks-faostat.fao.org/production/Inputs_Pesticides_Use_E_All_Data_(Normalized).zip' -o sources/use.zip
 .\venv\Scripts\python.exe -m src.download_climate
 ~~~
+
+## Accounts and storage on Render
+
+SQLite stores accounts, recovery hashes, sessions and history together. Localhost and a new Render installation have separate databases. Never commit yield.sqlite3 or private backups to Git. A free web service can spin down, and files on the default filesystem can disappear on restart or redeploy.
+
+Before changing deployment settings, back up any existing live database using SQLite backup to private storage outside the instance. A restart may erase the current file. A new disk starts empty. Restore a verified private backup before accepting registrations if the service previously had users.
+
+For persistent SQLite on a single paid Render instance, attach a persistent disk at /var/data and set AGRIVISION_DATA_DIR to /var/data in Environment. The folder must exist and be writable. The app opens /var/data/yield.sqlite3. An environment variable alone does not provision a disk. Keep the Streamlit start command in render.yaml. Test a registration, restart and sign in again. See https://render.com/docs/disks.
+
+Use Forgot password with your signup recovery code for an existing account. If the app shows that there are no accounts, first verify the mount and restore any required backup. Register on the hosted site if it is a fresh installation.

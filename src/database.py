@@ -1,9 +1,22 @@
 ﻿"""Local SQLite storage. Every prediction query includes the signed-in owner."""
 import sqlite3
 from contextlib import contextmanager
-from .preprocessing import ROOT
+import os
+from pathlib import Path
 
-DB = ROOT / "yield.sqlite3"
+ROOT = Path(__file__).resolve().parents[1]
+# Set this to an existing persistent mount. Never silently fall back on a typo.
+DATA_DIR = Path(os.environ.get("AGRIVISION_DATA_DIR") or ROOT)
+DB = DATA_DIR / "yield.sqlite3"
+
+
+def temporary_host():
+    return bool(os.environ.get("RENDER")) and DATA_DIR == ROOT
+
+
+def empty_accounts():
+    with connection() as db:
+        return db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
 
 
 @contextmanager

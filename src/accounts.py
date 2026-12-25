@@ -65,6 +65,10 @@ def gate():
 
 
 def login_screen():
+    if db.temporary_host():
+        st.warning("This Render service uses temporary storage. Accounts and history may disappear after a restart or deployment.")
+    if db.empty_accounts():
+        st.info("No accounts exist on this installation yet. Choose Create account to get started.")
     with st.form("login", border=False):
         email = st.text_input("Email address", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
         password = st.text_input("Password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
@@ -74,7 +78,12 @@ def login_screen():
         st.button("Forgot password?", type="tertiary", on_click=switch, args=("Reset password",))
         st.button("Create account", type="tertiary", on_click=switch, args=("Create account",))
     if submit:
-        uid, version = auth.login(email, password)
+        try:
+            uid, version = auth.login(email, password)
+        except ValueError as error:
+            st.error(str(error))
+            st.caption("Accounts are specific to this installation. If you registered here, use Forgot password? with your private recovery code. If you registered elsewhere, create an account here.")
+            return
         state.clear()
         duration = 43200 if remember else 1800
         state.update(session_token=sessions.create(uid, version, duration), opened=True, uid=uid, version=version, duration=duration, expires=time.time()+duration)
