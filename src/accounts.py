@@ -1,4 +1,4 @@
-﻿"""Account screens and session guard."""
+"""Account screens and session guard."""
 import sqlite3
 import time
 from datetime import date
@@ -44,7 +44,7 @@ def gate():
     theme.account_hero()
     with st.container(key="account"):
         title = "Welcome back" if mode == "Login" else mode
-        description = {"Login": "Sign in to your Yield Explorer workspace.",
+        description = {"Login": "Sign in to save your work or try the demo.",
                        "Create account": "Start saving and comparing your crop predictions.",
                        "Reset password": "Enter the recovery code you saved at signup."}
         st.html(f'<div class="ye-title">{title}</div><div class="ye-desc">{description[mode]}</div>')
@@ -64,14 +64,17 @@ def gate():
     st.stop()
 
 
+def start_demo():
+    state.clear()
+    state.demo = db.new_demo()
+    state.opened = True
+
+
+def demo_button():
+    st.button("Try demo", on_click=start_demo, width="stretch", key="try_demo")
+
+
 def login_screen():
-    storage = "PostgreSQL" if db.postgres() else "SQLite"
-    st.caption(f"Sign-in v2 ? {storage}")
-    if db.temporary_host():
-        st.warning("This Render service uses temporary storage. Accounts and history may disappear after a restart or deployment.")
-    empty = db.empty_accounts()
-    if empty:
-        st.info("No accounts exist on this installation yet. Choose Create account to get started.")
     with st.form("login", border=False):
         email = st.text_input("Email address", value=state.get("registered_email", ""), autocomplete="username", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
         password = st.text_input("Password", autocomplete="current-password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
@@ -80,15 +83,16 @@ def login_screen():
     with st.container(horizontal=True, horizontal_alignment="distribute", key="links"):
         st.button("Forgot password?", type="tertiary", on_click=switch, args=("Reset password",))
         st.button("Create account", type="tertiary", on_click=switch, args=("Create account",))
+    demo_button()
     if submit:
-        if empty and db.empty_accounts():
-            st.error("This database has no accounts. Check the database connection or choose Create account.")
-            return
         try:
             uid, version = auth.login(email, password)
         except ValueError as error:
             st.error(str(error))
-            st.caption("Accounts are specific to this installation. If you registered here, use Forgot password? with your private recovery code. If you registered elsewhere, create an account here.")
+            if db.empty_accounts():
+                st.info("No accounts are saved here yet. Choose Create account.")
+            else:
+                st.caption("New to this site? Create an account. Returning users can reset their password with their recovery code.")
             return
         state.clear()
         duration = 43200 if remember else 1800
@@ -126,6 +130,9 @@ def registration_screen(mode):
 
 
 def profile(user, count):
+    if state.get("demo"):
+        st.info("Log out of the demo and create an account to keep your work.")
+        return
     st.caption(f"Member since {user['created']} UTC   ·   {count} predictions")
     with st.form("profile", clear_on_submit=True):
         values = fields(user)

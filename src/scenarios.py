@@ -15,21 +15,8 @@ def read_model(version, path=MODEL):
     return model
 
 
-@st.cache_data
-def original_data(version):
-    return dataset()[0]
-
-
 def choose_model(data):
-    expanded = st.toggle("Use verified crop model", value=True, help="Turn off to use the original project model.")
-    path = EXTRA_MODEL if expanded else MODEL
-    model = read_model(path.stat().st_mtime_ns, path)
-    if expanded:
-        st.caption("FAOSTAT · NASA POWER climate at one reference point per country. Pesticides are national totals.")
-    else:
-        data = original_data(CSV.stat().st_mtime_ns)
-    return data, model, expanded
-
+    return data, read_model(MODEL.stat().st_mtime_ns, MODEL), False
 
 
 @st.cache_data

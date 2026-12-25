@@ -71,7 +71,7 @@ def farm_question(q, data, records, context):
     crops = matching_names(q, data.Item.unique())
     if "factor" in q and ("crop" in q or "yield" in q):
         return ("The model uses country, crop, year, annual rainfall, pesticide use and average temperature. "
-                "Feature Importance shows the verified forest’s overall ranking. SHAP explains one result. "
+                "Feature Importance shows the original forest’s overall ranking. SHAP explains one result. "
                 "Soil, irrigation and farm management are outside this dataset."), context
     if "temperature" in q and re.search("increas|higher|rise|warmer|rises", q):
         if not records:
@@ -149,11 +149,7 @@ def answer(question, data, metrics, records, context):
     if re.search(r"\b(accuracy|accurate|score|performance|mae|rmse|r2|r²|best model|algorithms)\b", q):
         lines = [f"{m.Model}   R² {m.R2:.4f} · MAE {m.MAE:,.2f} · RMSE {m.RMSE:,.2f}"
                  for m in metrics.itertuples()]
-        import json
-        result = json.loads((MODEL.parents[1]/"reports/verified.json").read_bytes())
-        return (f"Verified Random Forest · chronological test R² {result['R2']:.4f}, "
-                f"MAE {result['MAE']:,.2f} and RMSE {result['RMSE']:,.2f} hg/ha.\n\n"
-                + "Original random 80/20 test results, with errors in hg/ha\n\n" + "\n".join(lines)
+        return ("Original random 80/20 test results, with errors in hg/ha\n\n" + "\n".join(lines)
                 + "\n\nR² measures explained variation. These scores do not establish future forecasting accuracy."), {}
     if re.search(r"\b(how many|list|available|which) (countries|regions|crops|years|harvests)\b", q) and not matching_names(q, data.Area.unique()):
         if "crop" in q:
@@ -196,12 +192,12 @@ def answer(question, data, metrics, records, context):
             latest = eligible.sort_values("Year").iloc[-1]
             year = years[0] if years else int(latest.Year)
             inputs = (latest.average_rain_fall_mm_per_year, latest.pesticides_tonnes, latest.avg_temp)
-            model = read_model(EXTRA_MODEL.stat().st_mtime_ns, EXTRA_MODEL)
+            model = read_model(MODEL.stat().st_mtime_ns, MODEL)
             countries, items = model[0].named_transformers_["category"].categories_
             if areas[0] not in countries or crops[0] not in items:
                 return "This crop or country was absent from training.", filters
             raw, tonnes = predict(model, areas[0], crops[0], year, *inputs)
-            warning = " Year outside the training range." if not model.training_bounds.Year["min"] <= year <= model.training_bounds.Year["max"] else ""
+            warning = " Year outside the training range." if not data.Year.min() <= year <= data.Year.max() else ""
             if year != latest.Year:
                 warning += " Earlier conditions are held fixed for this simulation."
             return (f"{crops[0]} · {areas[0]} · {year}\nModel estimate {raw:,.2f} hg/ha ({tonnes:.4f} tonnes/ha). "

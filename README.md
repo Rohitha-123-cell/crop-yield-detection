@@ -1,10 +1,12 @@
 # Yield Explorer — Agriculture Smart Prediction System
 
-How much crop might one hectare produce under a given set of conditions? This college project compares four regression methods, explores historical harvests and serves a chronological Random Forest in a Streamlit dashboard. The goal is to estimate yield per hectare and explain model behavior. Total production would also require cultivated area.
+How much crop might one hectare produce under a given set of conditions? This college project compares four regression methods, explores historical harvests and serves the original Random Forest in a Streamlit dashboard. The goal is to estimate yield per hectare and explain model behavior. Total production would also require cultivated area.
 
 ## Default data and model
 
-The app uses harvests.csv and models/verified.joblib for national simulations. [Read the validation report](reports/data_validation.md) for sources, scope, India coverage, limitations and test results. Turn off **Use verified crop model** to access the original model. Preserve backups/pre_verified for earlier prediction explanations.
+Choose **Try demo** for a presentation without an account. Demo work is temporary. Sign in to save your history.
+
+The app uses crop_yield.csv and models/best.joblib. The original 28,242 rows yield 13,130 distinct harvests after cleaning. The model uses six inputs and an 80/20 random split. The larger dataset is archived for prior prediction explanations.
 
 ## Run on Windows
 
@@ -114,7 +116,7 @@ My History includes both predictions and assistant conversations. Search and dat
 SQLite initializes missing tables on startup. login_sessions stores a digest, account version and expiry for each per-tab session. No password goes to session storage. Password resets invalidate prior account versions. Existing users and predictions retain their IDs. Keep yield.sqlite3 private.
 
 
-## Rebuild the default model
+## Optional archived large model rebuild
 
 The sources folder already contains the two official archives and climate snapshot. The commands below regenerate harvests.csv, models/verified.joblib and their verification reports. Preserve your current snapshot before refreshing source files. The climate downloader skips cached responses. FAOSTAT archives may change over time.
 

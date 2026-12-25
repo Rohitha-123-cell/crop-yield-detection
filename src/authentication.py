@@ -80,7 +80,7 @@ def login(email, password):
 
     with connection() as db:
         row = db.execute(
-            "SELECT id,version,password FROM users WHERE email=?",
+            "SELECT id,version,password FROM users WHERE LOWER(TRIM(email))=?",
             (email,)
         ).fetchone()
 
@@ -100,7 +100,7 @@ def verify_password(row, password):
     if not hmac.compare_digest(
         digest(password, stored[:16]), stored[16:]
     ) or not row:
-        raise ValueError("Incorrect email or password.")
+        raise ValueError("We couldn’t sign you in. Check your email and password.")
 
 
 def reset(email, token, password, confirm):

@@ -1,6 +1,30 @@
 """SQLite or managed PostgreSQL storage. Every prediction query includes the signed-in owner."""
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
+
+_demo = ContextVar("demo_db", default=None)
+
+
+@contextmanager
+def demo_storage(conn):
+    token = _demo.set(conn)
+    try:
+        yield
+    finally:
+        _demo.reset(token)
+
+
+def new_demo():
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    with demo_storage(conn):
+        initialize()
+        with conn:
+            conn.execute("INSERT INTO users(name,email,phone,password,recovery) VALUES(?,?,?,?,?)",
+                         ("Guest", "guest@example.invalid", "Demo", "", ""))
+    return conn
+
 import os
 from pathlib import Path
 
@@ -19,7 +43,7 @@ def database_variable():
 
 def postgres():
     # Explicitly overridden database paths (including isolated tests) stay local.
-    return DB == _LOCAL_PATH and database_variable() is not None
+    return _demo.get() is None and DB == _LOCAL_PATH and database_variable() is not None
 
 
 class StorageError(Exception):
@@ -37,6 +61,10 @@ def empty_accounts():
 
 @contextmanager
 def connection():
+    if _demo.get() is not None:
+        with _demo.get() as conn:
+            yield conn
+        return
     if postgres():
         from .cloud_db import transaction
         with transaction() as remote:
