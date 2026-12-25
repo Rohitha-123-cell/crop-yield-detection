@@ -63,6 +63,10 @@ def register(name, email, phone, password, confirm):
     encoded, code = credentials(password, confirm)
 
     with connection() as db:
+        if not postgres():
+            db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM users WHERE LOWER(TRIM(email))=?", (fields[1],)).fetchone():
+            raise sqlite3.IntegrityError("Duplicate account")
         db.execute(
             "INSERT INTO users(name,email,phone,password,recovery) VALUES (?,?,?,?,?)",
             (*fields, encoded, token_hash(code))
@@ -109,7 +113,7 @@ def reset(email, token, password, confirm):
     with connection() as db:
         result = db.execute(
             """UPDATE users SET password=?, recovery=?, version=version+1
-               WHERE email=? AND recovery=?""",
+               WHERE LOWER(TRIM(email))=? AND recovery=?""",
             (encoded, token_hash(code), email.strip().lower(), token_hash(token))
         )
 

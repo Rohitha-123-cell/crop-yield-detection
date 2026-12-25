@@ -5,6 +5,21 @@ from src.preprocessing import dataset, FEATURES, expanded_data
 
 
 class ProjectTests(unittest.TestCase):
+    def test_empty_login(self):
+        from src import database as db
+        from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp, patch.object(db, "DB", Path(tmp)/"fresh.db"):
+            app = AppTest.from_file("app.py", default_timeout=60).run()
+            app.text_input[0].set_value("visitor@example.org")
+            app.text_input[1].set_value("TestOnlyExample42")
+            next(b for b in app.button if b.label == "Login").click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(len(app.error), 1)
+            self.assertIn("no saved accounts",app.error[0].value)
+            self.assertFalse(app.radio)
+
     def test_demo(self):
         from src import database as db
         from unittest.mock import patch
@@ -72,11 +87,15 @@ class ProjectTests(unittest.TestCase):
             click("Create account")
             self.assertTrue(app.error)
             click("Back to login")
+            fill("missing@example.com", password)
+            click("Login")
+            self.assertTrue(app.error)
+            self.assertFalse(app.radio)
             fill(email, "wrong")
             click("Login")
             self.assertTrue(app.error)
             self.assertFalse(app.radio)
-            fill(email, password)
+            fill("  "+email.upper()+"  ", password)
             app.checkbox[0].check()
             click("Login")
             check()

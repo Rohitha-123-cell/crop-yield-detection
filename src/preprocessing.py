@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-CSV = ROOT / "crop_yield.csv"
+CSV = ROOT / "harvests_clean.csv"
 MODEL = ROOT / "models/best.joblib"
 CAT = ["Area", "Item"]
 NUM = ["Year", "average_rain_fall_mm_per_year", "pesticides_tonnes", "avg_temp"]
@@ -16,7 +16,7 @@ LABELS = ["Area", "Crop", "Year", "Rainfall", "Pesticides", "Temperature"]
 
 def dataset(path=CSV):
     columns = FEATURES + [TARGET]
-    required = "Required crop_yield.csv columns: " + ", ".join(columns)
+    required = "Required harvest columns: " + ", ".join(columns)
     if not path.exists():
         raise ValueError(f"Missing {path}. {required}")
     try:

@@ -29,7 +29,11 @@ def importance(pipe):
 
 
 def train():
-    data, audit = dataset()
+    import sklearn
+    data, _ = dataset()
+    original, audit = dataset(ROOT / "yield_df.csv")
+    pd.testing.assert_frame_equal(data, original)
+    audit["sklearn"] = sklearn.__version__
     print(audit, data[TARGET].describe(), flush=True)
     REPORTS.mkdir(exist_ok=True)
     MODEL.parent.mkdir(exist_ok=True)
@@ -62,10 +66,10 @@ def train():
         print(rows[-1], flush=True)
         if name == "Random Forest":
             weights = importance(pipe)
-        if score > best_score:
-            best_score, best = score, pipe
+        if (cv if cv is not None else score) > best_score:
+            best_score, best = (cv if cv is not None else score), pipe
 
-    table = pd.DataFrame(rows).sort_values("R2", ascending=False)
+    table = pd.DataFrame(rows).sort_values("CV R2", ascending=False)
     table.to_csv(REPORTS / "metrics.csv", index=False)
     audit.update(training=len(train), testing=len(test), stratified=stratify is not None)
     (REPORTS / "audit.json").write_text(json.dumps(audit, indent=2))
@@ -76,8 +80,10 @@ def train():
         ax.set_xlabel("Test R²" if metric == "R2" else metric + " (hg/ha)")
         fig.savefig(REPORTS / f"{metric}.png", dpi=150)
         plt.close(fig)
-    joblib.dump(best, MODEL, compress=3)
-    np.testing.assert_allclose(joblib.load(MODEL).predict(test[FEATURES]), best.predict(test[FEATURES]))
+    tmp = MODEL.with_suffix(".tmp")
+    joblib.dump(best, tmp, compress=3)
+    np.testing.assert_allclose(joblib.load(tmp).predict(test[FEATURES]), best.predict(test[FEATURES]))
+    tmp.replace(MODEL)
     print("Verified", MODEL, table.iloc[0].Model)
 
 

@@ -20,6 +20,7 @@
   },
   "duplicates": 2310,
   "harvests": 13130,
+  "sklearn": "1.10.0",
   "training": 10504,
   "testing": 2626,
   "stratified": true

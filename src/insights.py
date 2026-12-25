@@ -153,7 +153,7 @@ def about(data, audit, metrics):
     st.write("How much crop might one hectare produce under a given set of conditions? "
              "Yield Explorer estimates yield from area, crop, year, rainfall, pesticide usage and temperature.")
     st.subheader("Dataset")
-    st.write(f"crop_yield.csv contains {audit['records']:,} records from {int(data.Year.min())}–{int(data.Year.max())}. "
+    st.write(f"yield_df.csv contains {audit['records']:,} records from {int(data.Year.min())}–{int(data.Year.max())}. "
              f"After cleaning, {len(data):,} harvests cover {data.Area.nunique()} regions and {data.Item.nunique()} crops. "
              "One tonne per hectare equals 10,000 hg/ha.")
     st.write("We remove duplicate rows and average weather readings for each country, crop and year.")

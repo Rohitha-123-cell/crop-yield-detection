@@ -88,11 +88,12 @@ def login_screen():
         try:
             uid, version = auth.login(email, password)
         except ValueError as error:
-            st.error(str(error))
             if db.empty_accounts():
-                st.info("No accounts are saved here yet. Choose Create account.")
+                st.error("This site has no saved accounts. We couldn't check your password.")
+                st.caption(f"Account storage ? {db.storage_status()}. If you already signed up, the site may have switched storage or lost its data.")
             else:
-                st.caption("New to this site? Create an account. Returning users can reset their password with their recovery code.")
+                st.error(str(error))
+                st.caption("Forgot your password? Use your private recovery code to reset it.")
             return
         state.clear()
         duration = 43200 if remember else 1800
@@ -102,6 +103,8 @@ def login_screen():
 
 def registration_screen(mode):
     signup = mode == "Create account"
+    if signup and db.temporary_host():
+        st.warning("This site uses temporary storage. A restart or update can erase your account and history.")
     with st.form(mode, border=False):
         if signup:
             name = st.text_input("Full name", max_chars=70, icon=":material/person:")
@@ -121,6 +124,7 @@ def registration_screen(mode):
     if submit:
         if signup:
             code = auth.register(name, email, phone, password, confirm)
+
         else:
             code = auth.reset(email, token, password, confirm)
         switch()

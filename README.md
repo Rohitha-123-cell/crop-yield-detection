@@ -6,7 +6,18 @@ How much crop might one hectare produce under a given set of conditions? This co
 
 Choose **Try demo** for a presentation without an account. Demo work is temporary. Sign in to save your history.
 
-The app uses crop_yield.csv and models/best.joblib. The original 28,242 rows yield 13,130 distinct harvests after cleaning. The model uses six inputs and an 80/20 random split. The larger dataset is archived for prior prediction explanations.
+The app uses harvests_clean.csv and models/best.joblib. The original 28,242 rows yield 13,130 distinct harvests after cleaning. The model uses six inputs and an 80/20 random split. The larger dataset is archived for prior prediction explanations.
+
+## Rebuild the compact dataset and model
+
+Run these only when rebuilding, never in the Streamlit start command.
+
+~~~powershell
+.\venv\Scripts\python.exe -m src.prepare
+.\venv\Scripts\python.exe -m src.train_model
+~~~
+
+The preparation script checks yield_df.csv against yield.csv, rainfall.csv, temp.csv and pesticides.csv before grouping by country, crop and year. The 13,130 clean harvests include 184 from India. The model is selected by five-fold training CV and evaluated on an 80/20 crop-stratified random split. The score describes historical interpolation, not future forecasting.
 
 ## Run on Windows
 
@@ -145,7 +156,11 @@ For persistent SQLite on a single paid Render instance, attach a persistent disk
 
 Use Forgot password with your signup recovery code for an existing account. If the app shows that there are no accounts, first verify the mount and restore any required backup. Register on the hosted site if it is a fresh installation.
 
-## Render Free with external PostgreSQL
+## Optional existing external accounts
+
+SQLite is now the default. On a host already using external accounts, set AGRIVISION_BACKEND=postgres before deployment to keep accessing that store. Database URLs alone no longer select it. No accounts are copied between stores automatically. For SQLite use the existing project file or set AGRIVISION_DATA_DIR to its persistent directory. Relative paths are resolved from the project root. Back up the current live database before any redeploy.
+
+### External backend configuration
 
 Back up any existing Render SQLite database privately before changing settings or pushing a deployment. Render Free can discard local files on restart. Keep the local SQLite file out of Git. Switching storage starts with an empty PostgreSQL database unless you migrate existing data separately.
 
