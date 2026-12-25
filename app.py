@@ -26,9 +26,9 @@ def main():
     db.initialize()
     user = accounts.gate()
 
-    if user is None:
-        st.stop()
-
+if not isinstance(user, dict) or not user.get("id"):
+    st.warning("Your session has expired. Please log in again.")
+    st.stop()
     data, audit = read_data(EXPANDED.stat().st_mtime_ns)
 
     verified = json.loads((ROOT/"reports/verified.json").read_bytes())
