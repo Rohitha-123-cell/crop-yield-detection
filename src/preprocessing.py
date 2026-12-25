@@ -90,8 +90,14 @@ def validate_verified(frame):
 def expanded_data():
     import json, hashlib
     report = json.loads((ROOT/"reports/validation.json").read_bytes())
-    if hashlib.sha256(EXPANDED.read_bytes()).hexdigest() != report["dataset_sha256"]:
-        raise ValueError("Dataset checksum mismatch. Rebuild the verified dataset.")
+    # Git can convert Windows CRLF to LF on a Linux checkout.
+    raw = EXPANDED.read_bytes()
+    expected = report["dataset_sha256"]
+    if hashlib.sha256(raw).hexdigest() != expected:
+        lf = raw.replace(b"\r\n", b"\n")
+        if expected not in (hashlib.sha256(lf).hexdigest(),
+                            hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()):
+            raise ValueError("Dataset checksum mismatch. Rebuild the verified dataset.")
     frame = pd.read_csv(EXPANDED)
     validate_verified(frame)
     return frame, {"records":len(frame), "synthetic":0, "real":len(frame), "sha256":report["dataset_sha256"]}
