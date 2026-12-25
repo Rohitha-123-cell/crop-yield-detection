@@ -11,9 +11,15 @@ DB = DATA_DIR / "yield.sqlite3"
 _LOCAL_PATH = DB
 
 
+def database_variable():
+    # Prefer the dedicated database when both variables are configured.
+    return next((key for key in ("AGRIVISION_DATABASE_URL", "DATABASE_URL")
+                 if key in os.environ), None)
+
+
 def postgres():
     # Explicitly overridden database paths (including isolated tests) stay local.
-    return DB == _LOCAL_PATH and "AGRIVISION_DATABASE_URL" in os.environ
+    return DB == _LOCAL_PATH and database_variable() is not None
 
 
 class StorageError(Exception):

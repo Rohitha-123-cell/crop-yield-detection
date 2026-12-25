@@ -149,7 +149,7 @@ Back up any existing Render SQLite database privately before changing settings o
 
 1. Create a dedicated PostgreSQL project, for example on Neon Free, near the Render web service. Copy the connection URI from Connect. Use a role that can create tables in its own database.
 2. In Render, open the web service and choose Environment. Add AGRIVISION_DATABASE_URL as a secret environment variable with the complete URI. Never put it in source files, screenshots or chat. Keep the Streamlit start command. No disk is required.
-3. Deploy the updated code. The first startup creates the account, session and history tables. With the URL configured, the app fails closed if PostgreSQL is unavailable. Without it, the app uses SQLite.
+3. Deploy the updated code. The first startup creates the account, session and history tables. With the URL configured, the app fails closed if PostgreSQL is unavailable. The app also accepts DATABASE_URL for a dedicated PostgreSQL database. AGRIVISION_DATABASE_URL takes precedence. With neither variable present, the app uses SQLite. The Sign-in v2 label identifies the active backend. Check private server logs for the login rejection reason. No email, password or connection string is logged.
 4. Register a test account on the hosted app, save its recovery code privately, make a prediction and check the history after a restart.
 
 The app requires certificate verification for remote PostgreSQL and reuses a small connection pool. A free web service can still take time to wake up after inactivity. See https://render.com/docs/free and https://neon.com/docs/connect/connect-from-any-app.

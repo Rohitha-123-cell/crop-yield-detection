@@ -9,12 +9,15 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from .database import StorageError
+from .database import StorageError, database_variable
 
 
 @lru_cache(maxsize=1)
 def pool():
-    url = os.environ["AGRIVISION_DATABASE_URL"].strip()
+    key = database_variable()
+    if not key:
+        raise StorageError()
+    url = os.environ[key].strip()
     try:
         target = urlsplit(url)
         if target.scheme not in ("postgresql", "postgres") or not target.hostname:

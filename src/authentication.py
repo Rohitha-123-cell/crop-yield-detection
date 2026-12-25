@@ -1,6 +1,7 @@
 
 """Local accounts with salted passwords and rotating recovery codes."""
 
+import logging
 import hashlib
 import hmac
 import re
@@ -83,7 +84,13 @@ def login(email, password):
             (email,)
         ).fetchone()
 
-    verify_password(row, password)
+    try:
+        verify_password(row, password)
+    except ValueError:
+        logging.getLogger(__name__).warning("Login rejected [%s] %s",
+            "postgres" if postgres() else "sqlite",
+            "account missing" if row is None else "password mismatch")
+        raise
     return row["id"], row["version"]
 
 

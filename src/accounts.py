@@ -65,19 +65,25 @@ def gate():
 
 
 def login_screen():
+    storage = "PostgreSQL" if db.postgres() else "SQLite"
+    st.caption(f"Sign-in v2 ? {storage}")
     if db.temporary_host():
         st.warning("This Render service uses temporary storage. Accounts and history may disappear after a restart or deployment.")
-    if db.empty_accounts():
+    empty = db.empty_accounts()
+    if empty:
         st.info("No accounts exist on this installation yet. Choose Create account to get started.")
     with st.form("login", border=False):
-        email = st.text_input("Email address", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
-        password = st.text_input("Password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
+        email = st.text_input("Email address", value=state.get("registered_email", ""), autocomplete="username", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
+        password = st.text_input("Password", autocomplete="current-password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
         remember = st.checkbox("Remember me", help="Extends inactivity from 30 minutes to 12 hours in this tab. Refresh keeps you signed in within this tab.")
         submit = st.form_submit_button("Login", type="primary", width="stretch")
     with st.container(horizontal=True, horizontal_alignment="distribute", key="links"):
         st.button("Forgot password?", type="tertiary", on_click=switch, args=("Reset password",))
         st.button("Create account", type="tertiary", on_click=switch, args=("Create account",))
     if submit:
+        if empty and db.empty_accounts():
+            st.error("This database has no accounts. Check the database connection or choose Create account.")
+            return
         try:
             uid, version = auth.login(email, password)
         except ValueError as error:
@@ -115,6 +121,7 @@ def registration_screen(mode):
             code = auth.reset(email, token, password, confirm)
         switch()
         state.code = code
+        state.registered_email = email.strip().lower()
         st.rerun()
 
 
