@@ -16,7 +16,7 @@ def initialize_database(path):
 
 
 def main():
-    initialize_database(str(db.DB))
+    initialize_database("postgres" if db.postgres() else str(db.DB))
     user = accounts.gate()
 
     if not isinstance(user, dict) or not user.get("id"):
@@ -76,6 +76,8 @@ try:
     main()
 except sqlite3.IntegrityError:
     st.error("That email address is already registered.")
+except db.StorageError:
+    st.error("Cloud database unavailable. Check the Render database URL and database status. No local fallback was used.")
 except sqlite3.Error:
     st.error("Cannot access the local database. Check folder permissions and try again.")
 except (OSError, ValueError, KeyError, IndexError) as error:

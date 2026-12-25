@@ -1,4 +1,4 @@
-﻿
+
 """Local accounts with salted passwords and rotating recovery codes."""
 
 import hashlib
@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 
-from .database import connection
+from .database import connection, postgres
 
 
 def details(name, email, phone):
@@ -83,14 +83,17 @@ def login(email, password):
             (email,)
         ).fetchone()
 
+    verify_password(row, password)
+    return row["id"], row["version"]
+
+
+def verify_password(row, password):
     stored = bytes.fromhex(row["password"]) if row else bytes(48)
 
     if not hmac.compare_digest(
         digest(password, stored[:16]), stored[16:]
     ) or not row:
         raise ValueError("Incorrect email or password.")
-
-    return row["id"], row["version"]
 
 
 def reset(email, token, password, confirm):
@@ -113,17 +116,18 @@ def update(uid, name, email, phone, password):
     fields = details(name, email, phone)
 
     with connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        if not postgres():
+            db.execute("BEGIN IMMEDIATE")
 
         row = db.execute(
-            "SELECT email FROM users WHERE id=?",
+            "SELECT password FROM users WHERE id=?" + (" FOR UPDATE" if postgres() else ""),
             (uid,)
         ).fetchone()
 
         if row is None:
             raise ValueError("Account not found. Please sign in again.")
 
-        login(row["email"], password)
+        verify_password(row, password)
 
         db.execute(
             "UPDATE users SET name=?,email=?,phone=? WHERE id=?",

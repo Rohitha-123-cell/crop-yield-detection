@@ -1,4 +1,4 @@
-﻿"""Local SQLite storage. Every prediction query includes the signed-in owner."""
+"""SQLite or managed PostgreSQL storage. Every prediction query includes the signed-in owner."""
 import sqlite3
 from contextlib import contextmanager
 import os
@@ -8,10 +8,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # Set this to an existing persistent mount. Never silently fall back on a typo.
 DATA_DIR = Path(os.environ.get("AGRIVISION_DATA_DIR") or ROOT)
 DB = DATA_DIR / "yield.sqlite3"
+_LOCAL_PATH = DB
+
+
+def postgres():
+    # Explicitly overridden database paths (including isolated tests) stay local.
+    return DB == _LOCAL_PATH and "AGRIVISION_DATABASE_URL" in os.environ
+
+
+class StorageError(Exception):
+    pass
 
 
 def temporary_host():
-    return bool(os.environ.get("RENDER")) and DATA_DIR == ROOT
+    return bool(os.environ.get("RENDER")) and DATA_DIR == ROOT and not postgres()
 
 
 def empty_accounts():
@@ -21,6 +31,11 @@ def empty_accounts():
 
 @contextmanager
 def connection():
+    if postgres():
+        from .cloud_db import transaction
+        with transaction() as remote:
+            yield remote
+        return
     db = sqlite3.connect(DB, timeout=10)
     db.row_factory = sqlite3.Row
     try:
@@ -72,7 +87,8 @@ def save(uid, country, values, results, model):
         for crop, result in results.items():
             keys.append(db.execute("""INSERT INTO predictions
             (owner,crop,country,year,rain,pesticides,temp,yield_hg,model)
-            VALUES (?,?,?,?,?,?,?,?,?)""", (uid, crop, country, *values, result, model)).lastrowid)
+            VALUES (?,?,?,?,?,?,?,?,?) RETURNING id""",
+                (uid, crop, country, *values, result, model)).fetchone()["id"])
         return keys
 
 

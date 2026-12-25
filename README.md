@@ -142,3 +142,14 @@ Before changing deployment settings, back up any existing live database using SQ
 For persistent SQLite on a single paid Render instance, attach a persistent disk at /var/data and set AGRIVISION_DATA_DIR to /var/data in Environment. The folder must exist and be writable. The app opens /var/data/yield.sqlite3. An environment variable alone does not provision a disk. Keep the Streamlit start command in render.yaml. Test a registration, restart and sign in again. See https://render.com/docs/disks.
 
 Use Forgot password with your signup recovery code for an existing account. If the app shows that there are no accounts, first verify the mount and restore any required backup. Register on the hosted site if it is a fresh installation.
+
+## Render Free with external PostgreSQL
+
+Back up any existing Render SQLite database privately before changing settings or pushing a deployment. Render Free can discard local files on restart. Keep the local SQLite file out of Git. Switching storage starts with an empty PostgreSQL database unless you migrate existing data separately.
+
+1. Create a dedicated PostgreSQL project, for example on Neon Free, near the Render web service. Copy the connection URI from Connect. Use a role that can create tables in its own database.
+2. In Render, open the web service and choose Environment. Add AGRIVISION_DATABASE_URL as a secret environment variable with the complete URI. Never put it in source files, screenshots or chat. Keep the Streamlit start command. No disk is required.
+3. Deploy the updated code. The first startup creates the account, session and history tables. With the URL configured, the app fails closed if PostgreSQL is unavailable. Without it, the app uses SQLite.
+4. Register a test account on the hosted app, save its recovery code privately, make a prediction and check the history after a restart.
+
+The app requires certificate verification for remote PostgreSQL and reuses a small connection pool. A free web service can still take time to wake up after inactivity. See https://render.com/docs/free and https://neon.com/docs/connect/connect-from-any-app.
