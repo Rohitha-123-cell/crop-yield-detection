@@ -142,7 +142,47 @@ def profile(uid):
 
 
 
+_cloud = ContextVar("agrivision_cloud", default=None)
+
+
+def bind_cloud(client, uid):
+    _cloud.set((client, uid))
+
+
+def remote(uid):
+    if _demo.get() is not None or isinstance(uid, int):
+        return None
+    bound = _cloud.get()
+    if not bound or bound[1] != uid:
+        raise StorageError()
+    return bound[0]
+
+
+def execute(query):
+    from .supa import call
+    return call(query.execute).data
+
+
+def records(uid, table, key):
+    client = remote(uid)
+    rows = []
+    while True:
+        query = client.table(table).select("*").eq(key,uid).order("id",desc=True)
+        page = execute(query.range(len(rows),len(rows)+499))
+        for row in page:
+            row["created"] = row["created"][:19].replace("T"," ")
+        rows.extend(page)
+        if len(page)<500:
+            return rows
+
+
 def save(uid, country, values, results, model):
+    if client := remote(uid):
+        year,rain,pesticides,temp = values
+        rows = [dict(owner=uid, country=country, crop=crop, year=int(year), rain=float(rain),
+                     pesticides=float(pesticides), temp=float(temp), yield_hg=float(result), model=model)
+                for crop,result in results.items()]
+        return [row["id"] for row in execute(client.table("predictions").insert(rows))]
     with connection() as db:
         keys = []
         for crop, result in results.items():
@@ -154,18 +194,25 @@ def save(uid, country, values, results, model):
 
 
 def history(uid):
+    if remote(uid):
+        return records(uid, "predictions", "owner")
     with connection() as db:
         return [dict(row) for row in db.execute(
             "SELECT * FROM predictions WHERE owner=? ORDER BY id DESC", (uid,))]
 
 
 def delete(uid, record):
+    if client := remote(uid):
+        return execute(client.table("predictions").delete().eq("owner",uid).eq("id",record))
     with connection() as db:
         db.execute("DELETE FROM predictions WHERE owner=? AND id=?", (uid, record))
 
 
 
 def log_answer(uid, conversation, question, answer, category, source):
+    if client := remote(uid):
+        return execute(client.table("assistant_history").insert(dict(user_id=uid,
+            conversation=conversation, question=question, answer=answer, category=category, source=source)))
     with connection() as db:
         db.execute("""INSERT INTO assistant_history
             (user_id,conversation,question,answer,category,source) VALUES (?,?,?,?,?,?)""",
@@ -173,12 +220,17 @@ def log_answer(uid, conversation, question, answer, category, source):
 
 
 def chats(uid):
+    if remote(uid):
+        return records(uid,"assistant_history","user_id")
     with connection() as db:
         return [dict(r) for r in db.execute(
             "SELECT * FROM assistant_history WHERE user_id=? ORDER BY id DESC", (uid,))]
 
 
 def delete_chat(uid, entry=None):
+    if client := remote(uid):
+        query = client.table("assistant_history").delete().eq("user_id",uid)
+        return execute(query if entry is None else query.eq("id",entry))
     with connection() as db:
         if entry is None:
             db.execute("DELETE FROM assistant_history WHERE user_id=?", (uid,))
@@ -187,5 +239,7 @@ def delete_chat(uid, entry=None):
 
 
 def clear_predictions(uid):
+    if client := remote(uid):
+        return execute(client.table("predictions").delete().eq("owner",uid))
     with connection() as db:
         db.execute("DELETE FROM predictions WHERE owner=?", (uid,))

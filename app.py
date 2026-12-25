@@ -2,7 +2,7 @@
 import streamlit as st
 import sqlite3
 from contextlib import nullcontext
-from src import accounts, database as db
+from src import accounts, database as db, supa
 from src.ui import theme
 
 st.set_page_config(page_title="Yield Explorer", page_icon=":material/eco:", layout="wide")
@@ -32,10 +32,12 @@ def scores(path, version):
 
 def main():
     if st.session_state.get("demo"):
+        st.session_state.uid = 1
         user = db.profile(1)
         st.info("Demo mode · Your work disappears when you leave the demo.")
     else:
-        initialize_database("postgres" if db.postgres() else str(db.DB))
+        if not supa.config():
+            initialize_database("postgres" if db.postgres() else str(db.DB))
         user = accounts.gate()
 
     if not isinstance(user, dict) or not user.get("id"):
@@ -89,8 +91,11 @@ try:
 except sqlite3.IntegrityError:
     st.error("That email address is already registered.")
 except db.StorageError:
-    accounts.demo_button()
-    st.error("Sign-in is temporarily unavailable. Please try again later.")
+    st.error("Account storage unavailable. Check the connection and Supabase setup, then retry.")
+    if "cloud" in st.session_state:
+        st.button("Sign out", on_click=accounts.switch, key="storage_logout")
+    else:
+        accounts.demo_button()
 except sqlite3.Error:
     st.error("Cannot access the local database. Check folder permissions and try again.")
 except (OSError, ValueError, KeyError, IndexError) as error:

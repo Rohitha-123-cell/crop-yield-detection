@@ -4,13 +4,16 @@ import time
 from datetime import date
 from .ui import theme
 import streamlit as st
-from . import authentication as auth, database as db, sessions
+from . import authentication as auth, database as db, sessions, supa
 
 state = st.session_state
 
 
 def switch(mode="Login"):
-    sessions.revoke(state.get("session_token"))
+    if state.get("cloud"):
+        supa.logout()
+    elif state.get("session_token"):
+        sessions.revoke(state.session_token)
     state.clear()
     state.signed_out = True
     state.opened = True
@@ -25,8 +28,14 @@ def fields(user=None):
 
 
 def gate():
-    sessions.sync(state)
-    if "uid" in state:
+    cloud = supa.config()
+    if cloud:
+        current = supa.restore()
+        if current:
+            return current
+    else:
+        sessions.sync(state)
+    if not cloud and "uid" in state:
         user = db.profile(state.uid)
 
         if (
@@ -47,6 +56,10 @@ def gate():
         description = {"Login": "Sign in to save your work or try the demo.",
                        "Create account": "Start saving and comparing your crop predictions.",
                        "Reset password": "Enter the recovery code you saved at signup."}
+        if cloud and mode == "Reset password":
+            description[mode] = "Request an email code, then enter it with your new password."
+        if state.get("notice"):
+            st.success(state.pop("notice"))
         st.html(f'<div class="ye-title">{title}</div><div class="ye-desc">{description[mode]}</div>')
         if "code" in state:
             st.success("Success! Save this private recovery code before signing in.")
@@ -54,6 +67,8 @@ def gate():
         try:
             if mode == "Login":
                 login_screen()
+            elif cloud:
+                supa.registration(mode, switch)
             else:
                 registration_screen(mode)
         except ValueError as error:
@@ -75,10 +90,11 @@ def demo_button():
 
 
 def login_screen():
-    with st.form("login", border=False):
+    cloud = supa.config()
+    with st.form("login", border=False, clear_on_submit=bool(cloud)):
         email = st.text_input("Email address", value=state.get("registered_email", ""), autocomplete="username", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
         password = st.text_input("Password", autocomplete="current-password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
-        remember = st.checkbox("Remember me", help="Extends inactivity from 30 minutes to 12 hours in this tab. Refresh keeps you signed in within this tab.")
+        remember = not cloud and st.checkbox("Remember me", help="Extends inactivity from 30 minutes to 12 hours in this tab. Refresh keeps you signed in within this tab.")
         submit = st.form_submit_button("Login", type="primary", width="stretch")
     with st.container(horizontal=True, horizontal_alignment="distribute", key="links"):
         st.button("Forgot password?", type="tertiary", on_click=switch, args=("Reset password",))
@@ -86,9 +102,13 @@ def login_screen():
     demo_button()
     if submit:
         try:
+            if cloud:
+                return supa.login(email, password)
             uid, version = auth.login(email, password)
         except ValueError as error:
-            if db.empty_accounts():
+            if cloud:
+                st.error(str(error))
+            elif db.empty_accounts():
                 st.error("This site has no saved accounts. We couldn't check your password.")
                 st.caption(f"Account storage ? {db.storage_status()}. If you already signed up, the site may have switched storage or lost its data.")
             else:
@@ -142,8 +162,13 @@ def profile(user, count):
         values = fields(user)
         password = st.text_input("Current password", type="password")
         if st.form_submit_button("Save changes", type="primary"):
-            auth.update(user["id"], *values, password)
+            if state.get("cloud"):
+                supa.update_profile(user, values, password)
+            else:
+                auth.update(user["id"], *values, password)
             state.saved = True
             st.rerun()
+    if state.get("notice"):
+        st.info(state.pop("notice"))
     if state.pop("saved", False):
         st.success("Profile updated.")

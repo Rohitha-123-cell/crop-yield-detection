@@ -5,6 +5,14 @@ from src.preprocessing import dataset, FEATURES, expanded_data
 
 
 class ProjectTests(unittest.TestCase):
+    def setUp(self):
+        # Legacy tests must never register fixture emails on a real project.
+        from unittest.mock import patch
+        from src import supa
+        isolated = patch.object(supa, "config", return_value=None)
+        isolated.start()
+        self.addCleanup(isolated.stop)
+
     def test_empty_login(self):
         from src import database as db
         from unittest.mock import patch
