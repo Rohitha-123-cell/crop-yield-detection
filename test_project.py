@@ -5,6 +5,25 @@ from src.preprocessing import dataset, FEATURES, expanded_data
 
 
 class ProjectTests(unittest.TestCase):
+    def test_demo(self):
+        from src import database as db
+        from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as tmp, patch.object(db, "DB", Path(tmp)/"fresh.db"):
+            app = AppTest.from_file("app.py", default_timeout=60).run()
+            def click(name):
+                next(b for b in app.button if b.label == name).click().run()
+                self.assertFalse(app.exception or app.error)
+            click("Try demo")
+            app.radio[0].set_value("Crop Yield Prediction").run()
+            click("Predict Crop Yield")
+            self.assertTrue(app.metric)
+            self.assertTrue(db.empty_accounts())
+            self.assertFalse(db.history(1))
+            click("Logout")
+            self.assertFalse(app.radio)
+
     def test_prediction(self):
         model = load_model()
         row = dataset()[0][FEATURES].iloc[0].tolist()
@@ -109,7 +128,7 @@ class ProjectTests(unittest.TestCase):
                     self.assertEqual(db.history(1), records)
                     self.assertTrue(any("Preview" in m.value for m in app.markdown))
                     year = next(w for w in app.number_input if w.label == "Harvest year")
-                    year.set_value(int(expanded_data()[0].Year.max()) + 1).run()
+                    year.set_value(int(dataset()[0].Year.max()) + 1).run()
                     check()
                     self.assertTrue(any("training range" in w.value for w in app.warning))
                     self.assertFalse(app.slider)
@@ -166,7 +185,7 @@ class ProjectTests(unittest.TestCase):
                     check()
                     self.assertEqual(before, db.history(1))
                     country = app.selectbox[0].value
-                    data = expanded_data()[0]
+                    data = dataset()[0]
                     self.assertEqual(set(app.dataframe[0].value.Crop), set(data[data.Area == country].Item))
                 if page == "World Yield Map":
                     self.assertTrue(app.dataframe)
