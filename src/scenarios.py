@@ -1,15 +1,31 @@
-﻿"""Shared controls for individual and comparative estimates."""
+"""Shared controls for individual and comparative estimates."""
 import streamlit as st
 import pandas as pd
-from .preprocessing import MODEL, NUM, LABELS, TARGET, split_data
+from .preprocessing import MODEL, NUM, LABELS, TARGET, split_data, EXTRA_MODEL, EXTRA_NAME, CSV, dataset
 from .insights import bars
 from .ui import theme
 from .predict import predict, load_model
 from . import database as db, reports, explain
 
 @st.cache_resource
-def read_model(version):
-    return load_model()
+def read_model(version, path=MODEL):
+    return load_model(path)
+
+
+@st.cache_data
+def original_data(version):
+    return dataset()[0]
+
+
+def choose_model(data):
+    expanded = st.toggle("Use verified crop model", value=True, help="Turn off to use the original project model.")
+    path = EXTRA_MODEL if expanded else MODEL
+    model = read_model(path.stat().st_mtime_ns, path)
+    if expanded:
+        st.caption("FAOSTAT · NASA POWER climate at one reference point per country. Pesticides are national totals.")
+    else:
+        data = original_data(CSV.stat().st_mtime_ns)
+    return data, model, expanded
 
 
 
@@ -73,8 +89,10 @@ def result(user, row, history, model, bounds):
 
 
 def scenario(data, user, name, compare=False, ranking=False):
-    model = read_model(MODEL.stat().st_mtime_ns)
-    bounds = training_ranges(data)
+    data, model, expanded = choose_model(data)
+    if expanded:
+        name = EXTRA_NAME
+    bounds = model.training_bounds if expanded else training_ranges(data)
     areas, crops = model[0].named_transformers_["category"].categories_
     available = data[data.Item.isin(crops) & data.Area.isin(areas)]
     counts = available.groupby("Area").Item.nunique()
@@ -93,12 +111,15 @@ def scenario(data, user, name, compare=False, ranking=False):
                 return
         else:
             items = [b.selectbox("Crop type", options)]
+        if expanded:
+            st.caption(f"{area} · last available year {local.Year.max()} · climate reference "
+                       f"{local.latitude.iloc[0]:.3f}°, {local.longitude.iloc[0]:.3f}° (latitude, longitude)")
         history = local[local.Item == items[0]]
         latest = history.sort_values("Year").iloc[-1]
         st.caption(f"Defaults from {items[0]} in {int(latest.Year)} · Training years "
                    f"{int(bounds.Year['min'])}–{int(bounds.Year['max'])}")
         left, right = st.columns(2)
-        prefix = f"{ranking}-{compare}-{area}-{items[0]}"
+        prefix = f"{expanded}-{ranking}-{compare}-{area}-{items[0]}"
         year = left.number_input("Harvest year", 1, 9999, int(latest.Year), format="%d", key=prefix+"year")
         rain = right.number_input("Annual rainfall (mm)", min_value=0., value=float(latest[NUM[1]]), key=prefix+"rain")
         pesticides = left.number_input("Pesticide usage (tonnes)", min_value=0., value=float(latest[NUM[2]]), key=prefix+"pest")
@@ -113,12 +134,12 @@ def scenario(data, user, name, compare=False, ranking=False):
             with st.spinner("Ranking recorded crops…"):
                 estimates = {item: predict(model, area, item, *values)[0] for item in items}
             series = pd.Series(estimates, name="hg/ha").sort_values(ascending=False)
-            bars(series, "hg/ha")
+            bars(series.head(15), "hg/ha")
             reports.show_table(pd.DataFrame({"Rank": series.rank(ascending=False, method="min").astype(int),
                                              "Crop": series.index, "hg/ha": series, "Tonnes/ha": series/10000}))
         return
     uid = user["id"]
-    signature = (uid, area, items, values, compare)
+    signature = (uid, name, area, items, values, compare)
     if submit:
         scanning = st.empty()
         scanning.html('<div class="scan">Scanning growing conditions…</div>')

@@ -4,13 +4,15 @@ import time
 from datetime import date
 from .ui import theme
 import streamlit as st
-from . import authentication as auth, database as db
+from . import authentication as auth, database as db, sessions
 
 state = st.session_state
 
 
 def switch(mode="Login"):
+    sessions.revoke(state.get("session_token"))
     state.clear()
+    state.signed_out = True
     state.opened = True
     state.mode = mode
 
@@ -23,6 +25,7 @@ def fields(user=None):
 
 
 def gate():
+    sessions.sync(state)
     if "uid" in state:
         user = db.profile(state.uid)
 
@@ -36,9 +39,6 @@ def gate():
 
         switch()
         st.warning("Session expired or account not found. Please sign in again.")
-
-    mode = state.get("mode", "Login")
-
 
     mode = state.get("mode", "Login")
     theme.account_hero()
@@ -68,7 +68,7 @@ def login_screen():
     with st.form("login", border=False):
         email = st.text_input("Email address", placeholder="you@example.com", max_chars=254, icon=":material/mail:")
         password = st.text_input("Password", placeholder="Enter your password", type="password", max_chars=128, icon=":material/lock:")
-        remember = st.checkbox("Remember me", help="Extends inactivity from 30 minutes to 12 hours in this tab. Refreshing ends the session.")
+        remember = st.checkbox("Remember me", help="Extends inactivity from 30 minutes to 12 hours in this tab. Refresh keeps you signed in within this tab.")
         submit = st.form_submit_button("Login", type="primary", width="stretch")
     with st.container(horizontal=True, horizontal_alignment="distribute", key="links"):
         st.button("Forgot password?", type="tertiary", on_click=switch, args=("Reset password",))
@@ -77,7 +77,7 @@ def login_screen():
         uid, version = auth.login(email, password)
         state.clear()
         duration = 43200 if remember else 1800
-        state.update(opened=True, uid=uid, version=version, duration=duration, expires=time.time()+duration)
+        state.update(session_token=sessions.create(uid, version, duration), opened=True, uid=uid, version=version, duration=duration, expires=time.time()+duration)
         st.rerun()
 
 

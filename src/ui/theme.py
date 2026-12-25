@@ -98,8 +98,9 @@ def password_meter():
 
 
 def home_banner(name, data, audit):
-    stats = [("Dataset records", audit["records"]), ("Crops", data.Item.nunique()),
-             ("Regions", data.Area.nunique()), ("Harvest years", data.Year.nunique())]
+    stats = [("Total records", audit["records"]), ("Real-world records", audit["real"]),
+             ("Synthetic records", audit["synthetic"]), ("Crops", data.Item.nunique()),
+             ("Countries", data.Area.nunique()), ("Harvest years", data.Year.nunique())]
     tiles = "".join(f'<div class="stat">{label}<b data-count="{n}">{n:,}</b></div>' for label, n in stats)
     st.html(f"""<div class="hero"><div class="ye-label">AgriVision AI &nbsp; / &nbsp; {data.Year.min()}–{data.Year.max()}</div>
     <strong>Welcome, {escape(name)}</strong><div>Explore harvests, compare crops and test growing conditions.</div>

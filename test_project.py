@@ -1,7 +1,7 @@
-﻿import unittest
+import unittest
 from streamlit.testing.v1 import AppTest
 from src.predict import load_model, predict
-from src.preprocessing import dataset, FEATURES
+from src.preprocessing import dataset, FEATURES, expanded_data
 
 
 class ProjectTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class ProjectTests(unittest.TestCase):
             click("Login")
             check()
             self.assertEqual(app.session_state.duration, 43200)
-            self.assertEqual(len(app.radio[0].options), 14)
+            self.assertEqual(len(app.radio[0].options), 15)
             for page in app.radio[0].options:
                 app.radio[0].set_value(page).run()
                 check()
@@ -74,7 +74,7 @@ class ProjectTests(unittest.TestCase):
                     app.chat_input[0].set_value("Compare maize and wheat in India").run()
                     check()
                     self.assertIn("Wheat", app.session_state.conversation[-1][1])
-                    app.chat_input[0].set_value("What about 2012?").run()
+                    app.chat_input[0].set_value("What about 2009?").run()
                     check()
                     self.assertIn("India", app.session_state.conversation[-1][1])
                     click("Clear chat")
@@ -109,7 +109,7 @@ class ProjectTests(unittest.TestCase):
                     self.assertEqual(db.history(1), records)
                     self.assertTrue(any("Preview" in m.value for m in app.markdown))
                     year = next(w for w in app.number_input if w.label == "Harvest year")
-                    year.set_value(int(dataset()[0].Year.max()) + 1).run()
+                    year.set_value(int(expanded_data()[0].Year.max()) + 1).run()
                     check()
                     self.assertTrue(any("training range" in w.value for w in app.warning))
                     self.assertFalse(app.slider)
@@ -117,6 +117,27 @@ class ProjectTests(unittest.TestCase):
                     db.delete(2, row["id"])
                     self.assertFalse(db.history(2))
                     self.assertEqual(db.history(1), records)
+                if page == "My History":
+                    self.assertEqual(len(db.chats(1)), 4)
+                    self.assertFalse(db.chats(2))
+                    db.delete_chat(2, db.chats(1)[0]["id"])
+                    self.assertEqual(len(db.chats(1)), 4)
+                    self.assertEqual(len(app.get("download_button")), 3)
+                    app.text_input[1].set_value("wheat").run()
+                    check()
+                    app.selectbox[-2].select("Prediction").run()
+                    check()
+                    app.date_input[1].set_value([]).run()
+                    check()
+                    next(w for w in app.checkbox if "answer and question" in w.label).check().run()
+                    click("Delete entry")
+                    check()
+                    self.assertEqual(len(db.chats(1)), 3)
+                    next(w for w in app.checkbox if "assistant conversations" in w.label).check().run()
+                    click("Clear assistant history")
+                    check()
+                    self.assertFalse(db.chats(1))
+                    self.assertTrue(db.history(1))
                 if page == "Prediction History":
                     self.assertEqual(len(app.get("download_button")), 2)
                     app.selectbox[0].select(row["crop"])
@@ -145,7 +166,7 @@ class ProjectTests(unittest.TestCase):
                     check()
                     self.assertEqual(before, db.history(1))
                     country = app.selectbox[0].value
-                    data = dataset()[0]
+                    data = expanded_data()[0]
                     self.assertEqual(set(app.dataframe[0].value.Crop), set(data[data.Area == country].Item))
                 if page == "World Yield Map":
                     self.assertTrue(app.dataframe)
@@ -169,6 +190,14 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 auth.reset(email, token, password, password)
             self.assertEqual(auth.login(email, password+"2")[0], 1)
+            for _ in range(10):
+                fill(email, password+"2")
+                click("Login")
+                check()
+                self.assertEqual(app.session_state.uid, 1)
+                click("Logout")
+                check()
+                self.assertFalse(app.radio)
 
 
     def test_batch_and_explanations(self):
@@ -209,9 +238,103 @@ class ProjectTests(unittest.TestCase):
             return answer(q, data, metrics, records or [], {})[0]
         self.assertIn("no saved", ask("Explain my latest prediction"))
         self.assertIn("SHAP", ask("What is SHAP?"))
+        self.assertIn("suitability", ask("Which crop is suitable for India?"))
+        self.assertIn("Pearson", ask("How does rainfall affect crop yield?"))
+        self.assertIn("historical means", ask("Which crop has better historical yield?"))
+        self.assertIn("rainfall", ask("Which factors affect crop yield?"))
+        self.assertIn("no saved", ask("Why is my predicted yield low?"))
+        self.assertIn("no saved", ask("Explain my prediction results."))
+        self.assertIn("1 °C", ask("What happens if temperature increases?"))
         self.assertIn("No matching", ask("Wheat in India in 2099"))
         self.assertIn("Rice, paddy", ask("Rice in India"))
         self.assertIsNone(ask("How does photosynthesis work?"))
         with patch("requests.Session.post") as post:
             post.return_value.json.return_value = {"message":{"content":"Local reply"}}
             self.assertEqual(local_chat("test", [{"role":"user","content":"Hello"}]), "Local reply")
+
+
+    def test_expansion(self):
+        import json
+        import numpy as np
+        from src.preprocessing import expanded_data, KEY, ROOT, EXTRA_MODEL, TARGET
+        from src.explain import grouped_shap
+        data, audit = expanded_data()
+        self.assertEqual(len(data), audit["real"])
+        self.assertEqual(audit["synthetic"], 0)
+        self.assertFalse(data.duplicated(KEY).any())
+        codes = json.loads((ROOT/"assets/areas.json").read_text(encoding="utf-8-sig"))
+        self.assertFalse(set(data.Area) - set(codes))
+        model = load_model(EXTRA_MODEL)
+        test = data[data.Year > model.training_bounds.loc["max","Year"]]
+        report = json.loads((ROOT/"reports/verified.json").read_text())
+        self.assertEqual(len(test), report["test"])
+        self.assertNotIn(TARGET, FEATURES)
+        from src.expand import climate
+        from src.download_climate import CACHE
+        import hashlib
+        manifest = json.loads((ROOT/"reports/validation.json").read_bytes())
+        for name, digest in manifest["sha256"].items():
+            self.assertEqual(hashlib.sha256((CACHE/name).read_bytes()).hexdigest(),digest)
+        matched = data.merge(climate(),on=["iso3","Year"],validate="m:1",suffixes=("","_raw"))
+        self.assertEqual(len(data),len(matched))
+        for col in ["latitude","longitude","avg_temp","average_rain_fall_mm_per_year"]:
+            np.testing.assert_allclose(matched[col],matched[col+"_raw"])
+        self.assertEqual(len(data),manifest["records"])
+        self.assertEqual(int((data.iso3=="IND").sum()),manifest["india"])
+        self.assertEqual(model.dataset_sha256, audit["sha256"])
+        self.assertFalse(data.isna().any().any())
+        self.assertFalse(data.duplicated(["iso3","crop_code","Year"]).any())
+        self.assertTrue(data.yield_flag.eq("A").all())
+        self.assertTrue(data.pesticide_flag.isin(["A","X"]).all())
+        self.assertTrue(data.iso3.eq("IND").any())
+        from src.bulk import batch
+        sample = data[(data.iso3=="IND") & (data.Item=="Wheat")][FEATURES]
+        bulk_pred = batch(sample.to_csv(index=False).encode(),model,data)
+        np.testing.assert_allclose(bulk_pred["Yield (hg/ha)"],model.predict(sample))
+        errors = test[TARGET] - model.predict(test[FEATURES])
+        self.assertAlmostEqual(errors.abs().mean(),report["MAE"])
+        self.assertAlmostEqual(np.sqrt((errors**2).mean()),report["RMSE"])
+        self.assertAlmostEqual(model.score(test[FEATURES], test[TARGET]), report["R2"])
+        values = data[(data.Area == "Albania") & (data.Item == "Apples")].tail(1)[FEATURES]
+        base, effects = grouped_shap(model, values.iloc[0].tolist())
+        np.testing.assert_allclose(base + effects.sum(), model.predict(values)[0])
+
+    def test_restart_and_isolation(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from datetime import date
+        import subprocess
+        import sys
+        from src import database as db, authentication as auth, sessions, history
+        with tempfile.TemporaryDirectory() as tmp, patch.object(db, "DB", Path(tmp)/"test.db"):
+            db.initialize()
+            password = "PersistenceTest123"
+            for user in ("Alpha", "Beta"):
+                auth.register(user, user+"@example.com", "1234567890", password, password)
+            db.log_answer(1, "thread", "=formula", "Rainfall response", "Climate", "Test")
+            db.log_answer(2, "other", "Another question", "Answer", "General", "Test")
+            db.save(1, "India", [2012, 1., 2., 3.], {"Wheat":1.}, "Isolation test")
+            # Reopen the same temporary file in a clean interpreter.
+            subprocess.run([sys.executable, "-c",
+                "from src import database as d; import sys; d.DB=sys.argv[1]; d.initialize(); "
+                "assert len(d.chats(1))==1 and d.chats(1)[0]['answer']=='Rainfall response'; "
+                "assert len(d.history(1))==1 and not d.history(2)", str(db.DB)], check=True)
+            entries = db.chats(1)
+            day = date.fromisoformat(entries[0]["created"][:10])
+            self.assertEqual(history.filter_chats(entries, "rain", "Climate", [day,day]), entries)
+            self.assertFalse(history.filter_chats(entries, dates=[date.min,date.min]))
+            self.assertIn(b"'=formula", history.export_chats(entries))
+            db.delete_chat(2,entries[0]["id"])
+            db.clear_predictions(2)
+            self.assertTrue(db.history(1))
+            self.assertEqual(db.chats(1), entries)
+            db.delete_chat(1)
+            db.clear_predictions(1)
+            self.assertFalse(db.history(1))
+            self.assertTrue(db.chats(2))
+            token = sessions.create(1,1,1800)
+            self.assertEqual(sessions.resume(token)["uid"],1)
+            sessions.revoke(token)
+            self.assertIsNone(sessions.resume(token))
+            self.assertIsNone(sessions.resume(sessions.create(1,1,-1)))

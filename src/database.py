@@ -30,6 +30,14 @@ def initialize():
           crop TEXT, country TEXT, year INTEGER, rain REAL, pesticides REAL, temp REAL,
           yield_hg REAL, model TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS by_user ON predictions(owner,id);
+        CREATE TABLE IF NOT EXISTS assistant_history(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+          conversation TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
+          category TEXT NOT NULL, source TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS chat_by_owner ON assistant_history(user_id,id);
+        CREATE TABLE IF NOT EXISTS login_sessions(
+          digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+          version INTEGER NOT NULL, duration INTEGER NOT NULL, expires REAL NOT NULL);
         """)
 
 
@@ -65,3 +73,29 @@ def delete(uid, record):
     with connection() as db:
         db.execute("DELETE FROM predictions WHERE owner=? AND id=?", (uid, record))
 
+
+
+def log_answer(uid, conversation, question, answer, category, source):
+    with connection() as db:
+        db.execute("""INSERT INTO assistant_history
+            (user_id,conversation,question,answer,category,source) VALUES (?,?,?,?,?,?)""",
+            (uid, conversation, question, answer, category, source))
+
+
+def chats(uid):
+    with connection() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM assistant_history WHERE user_id=? ORDER BY id DESC", (uid,))]
+
+
+def delete_chat(uid, entry=None):
+    with connection() as db:
+        if entry is None:
+            db.execute("DELETE FROM assistant_history WHERE user_id=?", (uid,))
+        else:
+            db.execute("DELETE FROM assistant_history WHERE user_id=? AND id=?", (uid, entry))
+
+
+def clear_predictions(uid):
+    with connection() as db:
+        db.execute("DELETE FROM predictions WHERE owner=?", (uid,))

@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 from .preprocessing import FEATURES, NUM, MODEL
 from .reports import show_table
-from .scenarios import read_model, training_ranges
+from .scenarios import choose_model, training_ranges
 
 
 def batch(content, model, data):
@@ -48,7 +48,7 @@ def batch(content, model, data):
         if not valid.all():
             raise ValueError(f"Check {key} in data row {int((~valid).idxmax())+1}.")
         frame[key] = values.astype(int if key == "Year" else float)
-    bounds = training_ranges(data)
+    bounds = model.training_bounds if hasattr(model, "training_bounds") else training_ranges(data)
     outside = (frame[NUM] < bounds.loc["min"]) | (frame[NUM] > bounds.loc["max"])
     predictions = model.predict(frame)
     if not np.isfinite(predictions).all() or (predictions < 0).any():
@@ -60,6 +60,7 @@ def batch(content, model, data):
 
 
 def bulk(data):
+    data, model, expanded = choose_model(data)
     st.write("Upload up to 10,000 rows (5 MB). Use the six template columns and recorded area–crop pairs.")
     st.caption("Rainfall in mm/year · Pesticides in tonnes · Temperature in °C. Results stay out of saved history.")
     st.download_button("Download example CSV", data[FEATURES].head(5).to_csv(index=False),
@@ -68,7 +69,7 @@ def bulk(data):
     if upload is None:
         return
     with st.spinner("Checking rows and predicting yields…"):
-        results = batch(upload.getvalue(), read_model(MODEL.stat().st_mtime_ns), data)
+        results = batch(upload.getvalue(), model, data)
     count = int(results["Outside training range"].sum())
     if count:
         st.warning(f"{count} rows exceed training limits. Check the flagged results.")

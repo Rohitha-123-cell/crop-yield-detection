@@ -1,12 +1,14 @@
-﻿
 """Yield Explorer • start with streamlit run app.py."""
 import sqlite3
+import json
 import pandas as pd
 import streamlit as st
 from src import accounts, database as db, insights, reports, scenarios
 from src.preprocessing import CSV, MODEL, ROOT, dataset
 
 from src.ui import theme
+from src.history import my_history
+from src.preprocessing import EXPANDED, EXTRA_MODEL, expanded_data
 from src.world import world
 from src.bulk import bulk
 from src.assistant import assistant
@@ -17,7 +19,7 @@ theme.apply()
 
 @st.cache_data
 def read_data(version):
-    return dataset()
+    return expanded_data()
 
 
 def main():
@@ -27,8 +29,11 @@ def main():
     if user is None:
         st.stop()
 
-    data, audit = read_data(CSV.stat().st_mtime_ns if CSV.exists() else None)
+    data, audit = read_data(EXPANDED.stat().st_mtime_ns)
 
+    verified = json.loads((ROOT/"reports/verified.json").read_bytes())
+    if (not EXTRA_MODEL.exists() or verified["dataset_sha256"] != audit["sha256"]):
+        raise ValueError("Retrain the verified model with python -m src.train_expanded.")
     if not MODEL.exists():
         raise ValueError("Missing models/best.joblib. Restore the trained pipeline.")
 
@@ -40,10 +45,11 @@ def main():
     records = db.history(user["id"])
 
     pages = {
-        "Home Dashboard": ("dashboard", lambda: insights.dashboard(data, audit, best, user, records)),
+        "Home Dashboard": ("dashboard", lambda: insights.dashboard(data, audit, verified, user, records)),
         "Ask AI": ("forum", lambda: assistant(data, metrics, records)),
         "Crop Yield Prediction": ("grass", lambda: scenarios.scenario(data, user, best.Model)),
         "Bulk Prediction": ("upload_file", lambda: bulk(data)),
+        "My History": ("manage_history", lambda: my_history(user, records)),
         "Prediction History": ("history", lambda: reports.history(user, records)),
         "Crop Comparison": ("compare_arrows", lambda: scenarios.scenario(data, user, best.Model, True)),
         "Crop Ranking": ("leaderboard", lambda: scenarios.scenario(data, user, best.Model, ranking=True)),

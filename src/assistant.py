@@ -1,11 +1,13 @@
-﻿"""Session-only agriculture assistant with offline retrieval and optional local chat."""
+"""Persistent agriculture assistant with offline retrieval and optional local chat."""
 import re
+from uuid import uuid4
+from . import database as db
 
 import requests
 import streamlit as st
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from .preprocessing import TARGET, MODEL
+from .preprocessing import TARGET, MODEL, EXTRA_MODEL, EXTRA_NAME, NUM
 from .scenarios import read_model
 from .predict import predict
 
@@ -44,11 +46,85 @@ def matching_names(question, names):
     return found
 
 
+def category(question):
+    q = question.lower()
+    for name, pattern in [
+        ("Climate", "rain|temperature|climate|weather"),
+        ("Prediction", "predict|estimate|result|shap"),
+        ("Crop selection", "suitab|region|grow|recommend"),
+        ("Model", "score|accur|model|factor|forest|performance"),
+        ("Historical yields", "yield|crop|compar|year|histor")]:
+        if re.search(pattern, q):
+            return name
+    return "General"
+
+
+def saved_model(row):
+    path = EXTRA_MODEL if row["model"] == EXTRA_NAME else MODEL
+    if row["model"] == "Random Forest · expanded":
+        path = MODEL.with_name("expanded.joblib")
+    return read_model(path.stat().st_mtime_ns, path), path.stat().st_mtime_ns
+
+
+def farm_question(q, data, records, context):
+    areas = matching_names(q, data.Area.unique())
+    crops = matching_names(q, data.Item.unique())
+    if "factor" in q and ("crop" in q or "yield" in q):
+        return ("The model uses country, crop, year, annual rainfall, pesticide use and average temperature. "
+                "Feature Importance shows the verified forest’s overall ranking. SHAP explains one result. "
+                "Soil, irrigation and farm management are outside this dataset."), context
+    if "temperature" in q and re.search("increas|higher|rise|warmer|rises", q):
+        if not records:
+            return "Temperature effects vary by crop and region. Save a prediction first so I can simulate a 1 °C increase.", context
+        row = records[0]
+        if (areas and row["country"] not in areas) or (crops and row["crop"] not in crops):
+            return "Save a prediction for that area and crop first so I can hold the other inputs fixed.", context
+        from .explain import inputs
+        model, _ = saved_model(row)
+        values = inputs(row)
+        if values[-1] + 1 > 100:
+            return "This record is already at the temperature input limit.", context
+        before = predict(model, *values)[0]
+        after = predict(model, *values[:-1], values[-1]+1)[0]
+        return (f"Using your latest {row['crop']} result in {row['country']}, adding 1 °C to {values[-1]:.2f} °C "
+                f"with other inputs fixed changes the current model estimate from {before:,.2f} to {after:,.2f} "
+                f"hg/ha ({after-before:+,.2f}). This is a simulation, not a forecast."), context
+    if "rainfall" in q and re.search("affect|effect|relationship|correlat|impact", q):
+        subset = data
+        if crops:
+            subset = subset[subset.Item.isin(crops)]
+        if areas:
+            subset = subset[subset.Area.isin(areas)]
+        if subset[NUM[1]].nunique() < 2 or subset[TARGET].nunique() < 2:
+            return "The matching records lack enough rainfall or yield variation to measure a relationship.", context
+        corr = subset[NUM[1]].corr(subset[TARGET])
+        return (f"Across {len(subset):,} matching harvests, rainfall and yield have a Pearson correlation of "
+                f"{corr:.3f}. Different crops and regions can mask local patterns. This cannot establish causation."), context
+    if "suitable" in q or "better historical yield" in q or "recommend" in q:
+        if not areas and "my region" in q:
+            areas = context.get("areas", []) or ([records[0]["country"]] if records else [])
+        if not areas and ("suitable" in q or "recommend" in q):
+            return "Which country should I check? Ask “Which crop is suitable for India?” for a historical comparison.", context
+        subset = data[data.Area.isin(areas)] if areas else data
+        if crops:
+            subset = subset[subset.Item.isin(crops)]
+        means = subset.groupby("Item")[TARGET].agg(["mean", "size"]).nlargest(5,"mean")
+        if means.empty:
+            return "No matching harvests for this selection.", context
+        result = [f"{item} — {r['mean']/10000:.3f} tonnes/ha ({int(r['size'])} harvests)" for item,r in means.iterrows()]
+        return ("Highest historical means · " + (", ".join(areas) or "all regions") + "\n" +
+                "\n".join(result) + "\nYield alone cannot establish suitability. Soil, water access, price and profit are not assessed."), {"areas":areas}
+    return None
+
+
 def answer(question, data, metrics, records, context):
     q = question.lower().strip().rstrip("?.!")
+    farming = farm_question(q, data, records, context)
+    if farming:
+        return farming
     if q in ("hi", "hello", "hey", "help", "what can you do"):
-        return "Ask about your latest prediction, a model score or a recorded harvest. Try “Wheat in India in 2012”, then “What about 2013?”", {}
-    if re.search(r"\b(my|latest|last|recent)\b.*\b(predictions?|estimate|result|history)\b", q) and "download" not in q:
+        return "Ask about your latest prediction, a model score or a recorded harvest. Try “Wheat in India in 2009”, then “What about 2010?”", {}
+    if re.search(r"\b(my|latest|last|recent)\b.*\b(predictions?|predicted yield|estimate|result|history)\b", q) and "download" not in q:
         if not records:
             return "You have no saved predictions yet. Start in Crop Yield Prediction.", {}
         row = records[0]
@@ -61,7 +137,8 @@ def answer(question, data, metrics, records, context):
             text += f" The recorded average was {mean:,.2f} hg/ha, a difference of {value-mean:+,.2f} hg/ha."
         if "explain" in q or "why" in q:
             from .explain import contributions, inputs
-            base, effects = contributions(read_model(MODEL.stat().st_mtime_ns), MODEL.stat().st_mtime_ns, inputs(row))
+            model, version = saved_model(row)
+            base, effects = contributions(model, version, inputs(row))
             if abs(base + effects.sum() - value) < .01:
                 from .preprocessing import LABELS
                 top = sorted(zip(LABELS, effects), key=lambda pair: abs(pair[1]), reverse=True)[:2]
@@ -72,7 +149,11 @@ def answer(question, data, metrics, records, context):
     if re.search(r"\b(accuracy|accurate|score|performance|mae|rmse|r2|r²|best model|algorithms)\b", q):
         lines = [f"{m.Model}   R² {m.R2:.4f} · MAE {m.MAE:,.2f} · RMSE {m.RMSE:,.2f}"
                  for m in metrics.itertuples()]
-        return ("Random 80/20 test results, with errors in hg/ha\n\n" + "\n".join(lines)
+        import json
+        result = json.loads((MODEL.parents[1]/"reports/verified.json").read_bytes())
+        return (f"Verified Random Forest · chronological test R² {result['R2']:.4f}, "
+                f"MAE {result['MAE']:,.2f} and RMSE {result['RMSE']:,.2f} hg/ha.\n\n"
+                + "Original random 80/20 test results, with errors in hg/ha\n\n" + "\n".join(lines)
                 + "\n\nR² measures explained variation. These scores do not establish future forecasting accuracy."), {}
     if re.search(r"\b(how many|list|available|which) (countries|regions|crops|years|harvests)\b", q) and not matching_names(q, data.Area.unique()):
         if "crop" in q:
@@ -109,11 +190,20 @@ def answer(question, data, metrics, records, context):
                 return "Give one recorded crop and country, for example “Predict maize in India”.", context
             if re.search(r"rain|pesticide|temperature|°|\bmm\b", q):
                 return "Use Crop Yield Prediction to set custom weather and pesticide inputs.", filters
-            latest = subset.sort_values("Year").iloc[-1]
+            eligible = subset[subset.Year <= years[0]] if years else subset
+            if eligible.empty:
+                return "No matching conditions at or before that year.", filters
+            latest = eligible.sort_values("Year").iloc[-1]
             year = years[0] if years else int(latest.Year)
             inputs = (latest.average_rain_fall_mm_per_year, latest.pesticides_tonnes, latest.avg_temp)
-            raw, tonnes = predict(read_model(MODEL.stat().st_mtime_ns), areas[0], crops[0], year, *inputs)
-            warning = " Year outside the dataset range." if not data.Year.min() <= year <= data.Year.max() else ""
+            model = read_model(EXTRA_MODEL.stat().st_mtime_ns, EXTRA_MODEL)
+            countries, items = model[0].named_transformers_["category"].categories_
+            if areas[0] not in countries or crops[0] not in items:
+                return "This crop or country was absent from training.", filters
+            raw, tonnes = predict(model, areas[0], crops[0], year, *inputs)
+            warning = " Year outside the training range." if not model.training_bounds.Year["min"] <= year <= model.training_bounds.Year["max"] else ""
+            if year != latest.Year:
+                warning += " Earlier conditions are held fixed for this simulation."
             return (f"{crops[0]} · {areas[0]} · {year}\nModel estimate {raw:,.2f} hg/ha ({tonnes:.4f} tonnes/ha). "
                     f"I used {latest.Year} observations of {inputs[0]:,.2f} mm rain, {inputs[1]:,.2f} tonnes of pesticides "
                     f"and {inputs[2]:.2f} °C. This preview is unsaved and is not a forecast.{warning}"), filters
@@ -157,13 +247,16 @@ def local_chat(model, messages):
 
 def assistant(data, metrics, records):
     state = st.session_state
+    if "thread" not in state:
+        state.thread = uuid4().hex
     if "conversation" not in state:
         state.conversation = []
         state.filters = {}
-    st.caption("Ask about recorded harvests, compare crops or preview a prediction. Chat clears when you log out.")
+    st.caption("Ask about recorded harvests, compare crops or preview a prediction. Every answer is saved to My History. Clear chat starts a new conversation.")
     with st.container(horizontal=True, vertical_alignment="center"):
         generated = st.toggle("Local AI chat", help="Optional. Requires Ollama running on this computer with a downloaded model.")
         if st.button("Clear chat", icon=":material/delete_sweep:"):
+            state.thread = uuid4().hex
             state.conversation = []
             state.filters = {}
     model = None
@@ -184,7 +277,7 @@ def assistant(data, metrics, records):
             st.caption("Open-ended questions go to your local model. Verify generated advice before acting.")
     if not state.conversation:
         st.subheader("What would you like to explore?")
-        st.write("Try “Predict wheat in India” or ask a follow-up like “What about 2012?”")
+        st.write("Try “Predict wheat in India” or ask a follow-up like “What about 2009?”")
     selected = None
     with st.container(horizontal=True):
         for prompt in PROMPTS:
@@ -193,7 +286,10 @@ def assistant(data, metrics, records):
     question = st.chat_input("Ask about crops, predictions or model performance…", max_chars=600) or selected
     if question and question.strip():
         with st.spinner("Checking your question…"):
-            reply, filters = answer(question, data, metrics, records, state.filters)
+            try:
+                reply, filters = answer(question, data, metrics, records, state.filters)
+            except ValueError as error:
+                reply, filters = str(error), state.filters
             source = "Project assistant · offline"
             if reply is None and model:
                 source = "Ollama · generated response"
@@ -206,6 +302,7 @@ def assistant(data, metrics, records):
             if not reply:
                 reply = ("I couldn't match that to the project data. Try “Compare maize and wheat in India”, "
                          "“How does SHAP work?” or enable Local AI chat for broader questions.")
+            db.log_answer(state.uid, state.thread, question, reply, category(question), source)
             state.filters = filters
             state.conversation = (state.conversation + [(question, reply, source)])[-20:]
     for prompt, reply, source in state.conversation:

@@ -10,7 +10,7 @@ ASSETS = ROOT / "assets"
 def world(data):
     crop = st.selectbox("Crop", sorted(data.Item.unique()), key="world_crop")
     selected = data[data.Item == crop]
-    codes = json.loads((ASSETS / "areas.json").read_text())
+    codes = json.loads((ASSETS / "areas.json").read_text(encoding="utf-8-sig"))
     values = selected.pivot(index="Year", columns="Area", values=TARGET) / 10000
     if any(name not in codes for name in values.columns):
         raise ValueError("Add missing country codes to assets/areas.json.")

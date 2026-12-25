@@ -66,3 +66,32 @@ def transformer():
         ("category", OneHotEncoder(handle_unknown="ignore"), CAT),
         ("numeric", StandardScaler(), NUM),
     ])
+
+
+EXPANDED = ROOT / "harvests.csv"
+EXTRA_MODEL = ROOT / "models/verified.joblib"
+EXTRA_NAME = "Random Forest · FAOSTAT POWER"
+
+
+def validate_verified(frame):
+    if (frame.empty or frame.duplicated(KEY).any() or frame.isna().any().any()
+            or frame.duplicated(["iso3","crop_code","Year"]).any()
+            or not np.isfinite(frame[NUM+[TARGET]]).all().all()
+            or (frame[NUM[1:3]+[TARGET]] < 0).any().any()
+            or not frame.avg_temp.between(-100,100).all()
+            or not frame.Year.between(1990,2023).all() or (frame.Year%1!=0).any()
+            or not frame.synthetic.eq(False).all() or not frame.yield_flag.eq("A").all()
+            or not frame.pesticide_flag.isin(["A","X"]).all()
+            or not frame.country.eq(frame.Area).all() or not frame.geography_level.eq("country").all()
+            or not frame.data_source.eq("FAOSTAT QCL").all()):
+        raise ValueError("Invalid FAOSTAT records. Rebuild with python -m src.expand.")
+
+
+def expanded_data():
+    import json, hashlib
+    report = json.loads((ROOT/"reports/validation.json").read_bytes())
+    if hashlib.sha256(EXPANDED.read_bytes()).hexdigest() != report["dataset_sha256"]:
+        raise ValueError("Dataset checksum mismatch. Rebuild the verified dataset.")
+    frame = pd.read_csv(EXPANDED)
+    validate_verified(frame)
+    return frame, {"records":len(frame), "synthetic":0, "real":len(frame), "sha256":report["dataset_sha256"]}

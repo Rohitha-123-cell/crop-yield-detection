@@ -1,18 +1,22 @@
-﻿"""Validate one scenario before sending it through the saved pipeline."""
+"""Validate one scenario before sending it through the saved pipeline."""
 import joblib
 import numpy as np
 import pandas as pd
-from .preprocessing import FEATURES, MODEL
+from .preprocessing import FEATURES, MODEL, EXTRA_MODEL, ROOT
 
 
-def load_model():
+def load_model(path=MODEL):
     try:
-        model = joblib.load(MODEL)
+        model = joblib.load(path)
+        if path == EXTRA_MODEL:
+            import json
+            if model.dataset_sha256 != json.loads((ROOT/"reports/validation.json").read_bytes())["dataset_sha256"]:
+                raise ValueError("Model is outdated")
         if list(model.feature_names_in_) != FEATURES:
             raise ValueError("Unexpected model inputs")
         return model
     except Exception as exc:
-        raise ValueError("Cannot load models/best.joblib. Run python -m src.train_model.") from exc
+        raise ValueError(f"Cannot load {path.name}. Check the saved pipeline.") from exc
 
 
 def predict(model, area, item, year, rain, pesticides, temp):

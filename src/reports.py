@@ -1,5 +1,6 @@
 ﻿"""Prediction history, exports and individual reports."""
 from io import BytesIO
+from datetime import date
 from matplotlib.figure import Figure
 import pandas as pd
 import streamlit as st
@@ -61,6 +62,9 @@ def history(user, records):
     crop = a.selectbox("Crop", sorted({r["crop"] for r in records}), index=None, placeholder="All crops")
     year = b.selectbox("Year", sorted({r["year"] for r in records}), index=None, placeholder="All years")
     rows = filtered(records, crop, year, c.text_input("Search history"))
+    dates = st.date_input("Prediction dates (UTC)", value=(), format="YYYY-MM-DD")
+    if len(dates) == 2:
+        rows = [r for r in rows if dates[0] <= date.fromisoformat(r["created"][:10]) <= dates[1]]
     if not rows:
         st.info("No matches. Try clearing a filter.")
         return

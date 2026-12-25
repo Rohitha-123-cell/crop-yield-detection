@@ -1,4 +1,4 @@
-﻿"""Historical summaries and interactive charts."""
+"""Historical summaries and interactive charts."""
 import json
 from .ui import theme
 import pandas as pd
@@ -49,9 +49,10 @@ def top(data):
 
 def dashboard(data, audit, best, user, records):
     theme.home_banner(user["name"], data, audit)
+    st.caption(f"FAOSTAT national yields · {data.iso3.eq('IND').sum():,} Indian records · NASA POWER point climate")
     a, b, c = st.columns(3)
-    a.metric("Best model", best.Model, border=True)
-    b.metric("Test R²", f"{best.R2:.4f}", border=True)
+    a.metric("Default model", "Random Forest", border=True)
+    b.metric("Later years · R²", f"{best['R2']:.4f}", border=True)
     c.metric("Mean yield · hg/ha", f"{data[TARGET].mean():,.0f}", border=True)
     left, right = st.columns(2)
     with left:
@@ -66,6 +67,19 @@ def dashboard(data, audit, best, user, records):
 
 
 def performance(metrics):
+    expanded = json.loads((REPORTS / "verified.json").read_text())
+    st.subheader("Verified Random Forest · chronological test")
+    st.write(f"Trained before {expanded['cutoff']} · {expanded['test']:,} later harvests · "
+             f"R² {expanded['R2']:.4f} · MAE {expanded['MAE']:,.2f} hg/ha · RMSE {expanded['RMSE']:,.2f} hg/ha")
+    paired = expanded["paired"]
+    st.caption(f"On {paired['n']:,} harvests with prior-year observations, model MAE was "
+               f"{paired['model']['MAE']:,.2f} vs previous-year MAE {paired['previous_year']['MAE']:,.2f} hg/ha.")
+    st.caption("Previous-year yield uses the recorded value from exactly one year earlier, including prior test years. "
+               "India has no observations in this test period.")
+    show_table(pd.DataFrame([{"Method":name, "R²":paired[key]["R2"], "MAE (hg/ha)":paired[key]["MAE"],
+                              "RMSE (hg/ha)":paired[key]["RMSE"]}
+                             for name,key in [("Random Forest","model"),("Previous year","previous_year")]]))
+    st.subheader("Original models · random split")
     st.caption("Higher R² and lower errors are better. CV R² averages training folds. MAE and RMSE use hg/ha.")
     labels = {"R2":"Test R²", "CV R2":"CV R²", "MAE":"MAE (hg/ha)", "RMSE":"RMSE (hg/ha)"}
     show_table(metrics.rename(columns=labels))
@@ -83,12 +97,14 @@ def performance(metrics):
 def analysis(data):
     trend(data)
     a, b = st.columns(2)
-    a.subheader("Harvests by crop")
+    a.subheader("Most recorded crops · top 15")
     with a:
-        bars(data.Item.value_counts(), "harvests", 0)
-    b.subheader("Mean yield by crop (hg/ha)")
+        bars(data.Item.value_counts().head(15), "harvests", 0)
+    b.subheader("Highest mean yield · top 15")
     with b:
-        bars(data.groupby("Item")[TARGET].mean(), "hg/ha")
+        bars(data.groupby("Item")[TARGET].mean().nlargest(15), "hg/ha")
+    with st.expander("All crop averages and counts"):
+        show_table(data.groupby("Item")[TARGET].agg(["mean","size"]).rename(columns={"mean":"Mean hg/ha","size":"Harvests"}), False)
     for col, key, title in zip([a, b], [NUM[1], NUM[3]], ["Annual rainfall (mm)", "Temperature (°C)"]):
         with col:
             distribution(data[key], title)
@@ -109,8 +125,8 @@ def distribution(values, label):
 
 
 def importance():
-    st.write("Random Forest · share of impurity reduction (%)")
-    weights = pd.Series(json.loads((REPORTS / "importance.json").read_text()))
+    st.write("Verified Random Forest · share of impurity reduction (%)")
+    weights = pd.Series(json.loads((REPORTS / "verified.json").read_text())["importance"])
     bars(weights.sort_values(ascending=False) * 100, "Importance (%)")
     st.caption("Area and crop each combine all their encoded categories. Importance does not establish causation.")
 
@@ -149,16 +165,20 @@ def about(data, audit, metrics):
     st.write("How much crop might one hectare produce under a given set of conditions? "
              "Yield Explorer estimates yield from area, crop, year, rainfall, pesticide usage and temperature.")
     st.subheader("Dataset")
-    st.write(f"crop_yield.csv contains {audit['records']:,} records from {int(data.Year.min())}–{int(data.Year.max())}. "
+    st.write(f"harvests.csv contains {audit['records']:,} records from {int(data.Year.min())}–{int(data.Year.max())}. "
              f"After cleaning, {len(data):,} harvests cover {data.Area.nunique()} regions and {data.Item.nunique()} crops. "
              "One tonne per hectare equals 10,000 hg/ha.")
+    st.write("FAOSTAT QCL provides national yield in kg/ha, converted to hg/ha. "
+             "FAOSTAT pesticide totals are in tonnes. NASA POWER provides rainfall and temperature "
+             "at one World Bank reference point per country, usually the capital. "
+             "These are local climate proxies, which can differ substantially from growing regions.")
+    st.write(f"India · {data.iso3.eq('IND').sum():,} observations through {data.loc[data.iso3.eq('IND'), 'Year'].max()}. State and district coverage is unavailable.")
     st.subheader("Workflow")
-    st.write("Remove incomplete and duplicate records, then average readings for each area, crop and year. "
-             "Reserve 20% of harvests for testing. Encode area and crop and standardize numeric inputs within each training fold. "
-             "Compare five-fold validation results and select the pipeline with the highest test R².")
-    st.subheader("Models")
-    st.write(" · ".join(metrics.Model))
-    st.write(f"Selected model **{metrics.iloc[0].Model}** · Test R² **{metrics.iloc[0].R2:.4f}**")
+    st.write("Match by country and calendar year. Require complete monthly climate series and unique crop observations. "
+             "Fit the encoder, scaler and Random Forest on earlier years. Evaluate on the final three years.")
+    result = json.loads((REPORTS/"verified.json").read_bytes())
+    st.write(f"Default Random Forest · held-out R² {result['R2']:.4f}")
+    st.caption("Original models remain available for historical comparison on a different dataset and split.")
     st.subheader("Limitations")
-    st.write("The random split measures historical performance. Selecting the winner on the test set can make its score optimistic. "
-             "Future weather, soil and management may differ. Slider changes show model sensitivity and cannot establish cause or guarantee profit.")
+    st.write("Annual weather and pesticide totals may be known only after harvest. Estimates are simulations. "
+             "Soil, crop location, management, price and profit are outside this model.")

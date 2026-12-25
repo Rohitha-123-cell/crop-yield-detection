@@ -1,11 +1,11 @@
-﻿"""Explain a saved estimate using its original inputs."""
+"""Explain a saved estimate using its original inputs."""
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from .preprocessing import FEATURES, LABELS, MODEL, NUM, TARGET
+from .preprocessing import FEATURES, LABELS, MODEL, NUM, TARGET, EXTRA_MODEL, EXTRA_NAME
 from .insights import chart
 
 
@@ -20,6 +20,8 @@ def transformed(model, values):
 
 @st.cache_data(max_entries=64)
 def contributions(_model, version, values):
+    if hasattr(_model, "training_bounds"):
+        return grouped_shap(_model, values)
     import shap
     x = transformed(_model, values)
     if isinstance(_model[-1], LinearRegression):
@@ -39,7 +41,8 @@ def contributions(_model, version, values):
 def why(model, row):
     st.subheader("Why this prediction?")
     with st.spinner("Calculating SHAP contributions…"):
-        base, effects = contributions(model, MODEL.stat().st_mtime_ns, inputs(row))
+        path = EXTRA_MODEL if row["model"] == EXTRA_NAME else MODEL
+        base, effects = contributions(model, path.stat().st_mtime_ns, inputs(row))
     if not np.isclose(base + effects.sum(), row["yield_hg"], atol=.01, rtol=1e-6):
         st.warning("The current model does not reproduce this saved estimate.")
         return
@@ -89,3 +92,32 @@ def similar(data, row):
     show_table(matches[["Area", "Item", *NUM, TARGET, "Distance"]].rename(columns={
         "Item":"Crop", NUM[1]:"Rainfall (mm)", NUM[2]:"Pesticides (t)",
         NUM[3]:"Temperature (°C)", TARGET:"Recorded hg/ha"}))
+
+
+def grouped_shap(model, values):
+    """Exact six-feature Shapley sum over a fixed sample of earlier training data."""
+    from math import comb
+    from .preprocessing import expanded_data
+    if hasattr(model, "dataset_sha256"):
+        data, _ = expanded_data()
+    else:
+        data = pd.read_csv(MODEL.parents[1]/"backups/pre_verified/harvests.csv")
+    train = data[data.Year <= model.training_bounds.loc["max", "Year"]]
+    background = train[FEATURES].sample(n=min(64, len(train)), random_state=42)
+    n = len(FEATURES)
+    # All masks are evaluated in one call. Never split a one-hot group.
+    frames = []
+    for mask in range(1 << n):
+        frame = background.copy()
+        for j, column in enumerate(FEATURES):
+            if mask & (1 << j):
+                frame[column] = values[j]
+        frames.append(frame)
+    means = model.predict(pd.concat(frames, ignore_index=True)).reshape(1 << n, -1).mean(axis=1)
+    effects = np.zeros(n)
+    for j in range(n):
+        bit = 1 << j
+        for mask in range(1 << n):
+            if not mask & bit:
+                effects[j] += (means[mask | bit] - means[mask]) / (n * comb(n-1, mask.bit_count()))
+    return means[0], effects
